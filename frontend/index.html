@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BioScope · 生物序列分析平台</title>
+<meta name="description" content="在线 DNA 序列分析工具：ORF 预测、密码子偏好、限制性酶切位点、序列比对（Needleman-Wunsch / Smith-Waterman / 位并行算法）">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧬</text></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- 背景 -->
+<div class="bg">
+  <div class="bg-grid"></div>
+  <div class="bg-glow bg-glow-1"></div>
+  <div class="bg-glow bg-glow-2"></div>
+  <div class="bg-dna"></div>
+</div>
+
+<!-- 顶栏 -->
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#">
+      <svg viewBox="0 0 48 48" fill="none" class="brand-icon">
+        <path d="M12 6 C12 20, 36 28, 36 42" stroke="#3ee8c4" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M36 6 C36 20, 12 28, 12 42" stroke="#4db8ff" stroke-width="2.2" stroke-linecap="round"/>
+        <line x1="16" y1="14" x2="32" y2="14" stroke="#3ee8c4" stroke-width="1.6" opacity="0.6"/>
+        <line x1="18" y1="22" x2="30" y2="22" stroke="#4db8ff" stroke-width="1.6" opacity="0.6"/>
+        <line x1="18" y1="30" x2="30" y2="30" stroke="#3ee8c4" stroke-width="1.6" opacity="0.6"/>
+        <line x1="16" y1="38" x2="32" y2="38" stroke="#4db8ff" stroke-width="1.6" opacity="0.6"/>
+      </svg>
+      <span>BioScope</span>
+    </a>
+    <nav class="tabs">
+      <button class="tab active" data-panel="analyze">序列分析</button>
+      <button class="tab" data-panel="align">序列比对</button>
+      <button class="tab" data-panel="about">关于</button>
+    </nav>
+    <div class="status" id="status">
+      <span class="dot"></span>
+      <span id="statusText">就绪</span>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+
+  <!-- ============ 序列分析 ============ -->
+  <section class="panel active" id="panel-analyze">
+    <div class="panel-head">
+      <h1>DNA 序列分析</h1>
+      <p>粘贴或上传 DNA 序列，自动完成 ORF 预测、密码子偏好、酶切位点等 6 项分析</p>
+    </div>
+
+    <div class="input-area">
+      <div class="input-toolbar">
+        <label class="file-btn">
+          <input type="file" id="fileInput" accept=".txt,.fa,.fasta,.seq" hidden>
+          📁 上传 FASTA
+        </label>
+        <button class="ghost-btn" id="loadExample">✨ 载入示例</button>
+        <button class="ghost-btn" id="clearSeq">清空</button>
+        <span class="seq-counter" id="seqCounter">0 bp</span>
+      </div>
+      <textarea id="sequenceInput"
+        placeholder="在此粘贴 DNA 序列（支持 FASTA 格式，自动去除换行和数字）&#10;&#10;例如：&#10;ATGGTGCATCTGACTCCTGAGGAGAAGTCTGCCGTTACTGCC...&#10;&#10;或 FASTA 格式：&#10;>HBB Homo sapiens&#10;ATGGTGCATCTGACTCCTGAG..."
+        spellcheck="false"></textarea>
+      <div class="action-row">
+        <button class="primary-btn" id="analyzeBtn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z"/>
+          </svg>
+          开始分析
+        </button>
+        <div class="examples" id="examples"></div>
+      </div>
+    </div>
+
+    <div class="results" id="analyzeResults"></div>
+  </section>
+
+  <!-- ============ 序列比对 ============ -->
+  <section class="panel" id="panel-align">
+    <div class="panel-head">
+      <h1>序列比对</h1>
+      <p>动态规划算法比对两条 DNA 序列，支持全局 / 局部 / 线性空间三种实现</p>
+    </div>
+
+    <div class="align-inputs">
+      <div class="align-box">
+        <label>序列 A</label>
+        <textarea id="seqA" placeholder="粘贴第一条序列..." spellcheck="false"></textarea>
+        <span class="len-tag" id="lenA">0 bp</span>
+      </div>
+      <div class="align-box">
+        <label>序列 B</label>
+        <textarea id="seqB" placeholder="粘贴第二条序列..." spellcheck="false"></textarea>
+        <span class="len-tag" id="lenB">0 bp</span>
+      </div>
+    </div>
+
+    <div class="method-row">
+      <label>算法</label>
+      <select id="alignMethod">
+        <option value="auto">自动选择（推荐）</option>
+        <option value="nw">Needleman-Wunsch（全局比对）</option>
+        <option value="sw">Smith-Waterman（局部比对）</option>
+        <option value="hirschberg">Hirschberg（线性空间）</option>
+      </select>
+      <button class="primary-btn" id="alignBtn">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+          <path d="M4 12h6M14 12h6M10 8l2 4-2 4M14 8l-2 4 2 4"/>
+        </svg>
+        开始比对
+      </button>
+      <button class="ghost-btn" id="loadAlignExample">载入示例</button>
+    </div>
+
+    <div class="results" id="alignResults"></div>
+  </section>
+
+  <!-- ============ 关于 ============ -->
+  <section class="panel" id="panel-about">
+    <div class="panel-head">
+      <h1>关于 BioScope</h1>
+      <p>一个用纯 Python 实现的生物序列分析平台</p>
+    </div>
+
+    <div class="about-grid">
+      <article class="about-card">
+        <h2>🎯 项目定位</h2>
+        <p>
+          BioScope 是一个在线的生物信息学计算工具，聚焦于<strong>DNA 序列的分析与比对</strong>。
+          用户粘贴序列，系统返回完整的分子特征分析或比对结果。
+        </p>
+        <p>
+          全站无数据库、无用户系统，所有计算在后端实时完成，结果只返回给当前请求。
+        </p>
+      </article>
+
+      <article class="about-card">
+        <h2>⚙️ 技术栈</h2>
+        <ul>
+          <li><strong>后端</strong>：Python 3 + Flask（轻量，无 numpy 依赖）</li>
+          <li><strong>算法</strong>：全部从零实现，不调用 Biopython 等现成库</li>
+          <li><strong>前端</strong>：原生 HTML / CSS / JS，无框架</li>
+          <li><strong>部署</strong>：nginx + gunicorn + systemd</li>
+        </ul>
+      </article>
+
+      <article class="about-card">
+        <h2>⚡ 核心算法</h2>
+        <table class="tech-table">
+          <tr><td>Needleman-Wunsch</td><td>O(m×n) 全局比对</td></tr>
+          <tr><td>Smith-Waterman</td><td>O(m×n) 局部比对</td></tr>
+          <tr><td>Hirschberg</td><td>O(m×n) 时间 / O(n) 空间</td></tr>
+          <tr><td><strong>Myers 位并行</strong></td><td><strong>O(m×n/w)，快 100~370 倍</strong></td></tr>
+          <tr><td>k-mer 预筛</td><td>O(n)，BLAST 核心思路</td></tr>
+        </table>
+      </article>
+
+      <article class="about-card">
+        <h2>📊 功能清单</h2>
+        <ul>
+          <li>序列基础统计（长度 / GC 含量 / 分子量 / GC-skew）</li>
+          <li>GC 含量滑窗曲线</li>
+          <li>ORF 预测（6 框扫描，双链）</li>
+          <li>密码子使用偏好（RSCU 指数）</li>
+          <li>18 种限制性内切酶位点扫描</li>
+          <li>序列比对（3 种算法 + 自动路由）</li>
+          <li>位并行快速相似度评估</li>
+        </ul>
+      </article>
+
+      <article class="about-card wide">
+        <h2>🔬 算法正确性验证</h2>
+        <p>所有算法均通过单元测试验证，测试用例包括：</p>
+        <ul class="test-list">
+          <li>✅ 相同序列 → 一致性 100%，无空位</li>
+          <li>✅ 单碱基替换 → 得分 = 7×(+5) + 1×(−4) = 31</li>
+          <li>✅ 单碱基插入 → 正确识别 1 个 indel</li>
+          <li>✅ Hirschberg 与 Needleman-Wunsch 结果一致性</li>
+          <li>✅ ATG→M / TAA→* 翻译正确</li>
+          <li>✅ EcoRI 识别位点 GAATTC 精确定位</li>
+          <li>✅ GC 含量 50% 精确计算</li>
+        </ul>
+      </article>
+    </div>
+
+    <p class="footer-note">
+      BioScope · 生物计算课程开源项目 · 数据仅在内存中处理，不保存任何用户数据
+    </p>
+  </section>
+
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

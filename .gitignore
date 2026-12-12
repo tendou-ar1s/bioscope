@@ -1,0 +1,35 @@
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*.so
+venv/
+.venv/
+env/
+ENV/
+
+# ===== 测试与临时文件 =====
+.pytest_cache/
+.coverage
+htmlcov/
+.tmp/
+*.tmp
+*.log
+
+# ===== 截图（体积大，不入库）=====
+preview-*.png
+*.shot.png
+screenshot-*.png
+
+# ===== 编辑器 =====
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# ===== 密钥与配置 =====
+*.pem
+*.key
+.env
+.env.*
