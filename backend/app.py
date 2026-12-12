@@ -27,6 +27,7 @@ import align
 import align_engine
 import diseases
 import ncbi_client
+import genetic_risk
 
 FRONTEND_DIR = Path(__file__).parent.parent / 'frontend'
 
@@ -253,6 +254,66 @@ def api_quick():
 
     except Exception as e:
         return jsonify({'ok': False, 'error': f'评估失败: {str(e)}'}), 500
+
+
+# ============================================================
+# API: 遗传风险计算器（主功能）
+# ============================================================
+
+@app.route('/api/risk/diseases')
+def api_risk_diseases():
+    """返回可选疾病列表"""
+    return jsonify({
+        'ok': True,
+        'diseases': genetic_risk.get_disease_list(),
+    })
+
+
+@app.route('/api/risk/calculate', methods=['POST'])
+def api_risk_calculate():
+    """
+    遗传风险计算
+
+    输入：
+    {
+      "disease_id": "brca-breast",
+      "family": {
+        "self": "unaffected",
+        "parent": "affected",
+        "sibling": "unknown",
+        "grandparent": "unknown",
+        "aunt_uncle": "unknown"
+      }
+    }
+
+    输出：风险百分比 + 等级 + 解释 + 建议
+    """
+    t0 = time.perf_counter()
+
+    try:
+        data = request.get_json(force=True, silent=True) or {}
+        disease_id = data.get('disease_id')
+        family = data.get('family') or {}
+
+        if not disease_id:
+            return jsonify({'ok': False, 'error': '请选择一种疾病'}), 400
+
+        # 清洗 family 值
+        clean_family = {}
+        for k in ['self', 'parent', 'sibling', 'grandparent', 'aunt_uncle']:
+            v = family.get(k, 'unknown')
+            clean_family[k] = v if v in ('affected', 'unaffected', 'unknown') else 'unknown'
+
+        result = genetic_risk.calculate_risk(disease_id, clean_family)
+
+        if not result.get('ok'):
+            return jsonify(result), 400
+
+        result['elapsed_ms'] = round((time.perf_counter() - t0) * 1000, 2)
+        return jsonify(result)
+
+    except Exception as e:
+        return jsonify({'ok': False, 'error': f'计算失败: {str(e)}'}), 500
 
 
 # ============================================================

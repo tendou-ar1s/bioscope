@@ -3,221 +3,93 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>BioScope · 读懂你的基因</title>
-<meta name="description" content="点一下疾病名，就能看懂致病基因：从 NCBI 实时拉取真实基因序列，用大白话解读基因大小、突变位置与遗传方式。也支持专业序列分析与比对。">
+<title>遗传风险计算器</title>
+<meta name="description" content="根据家族史计算遗传病风险。选择疾病、勾选家族中谁患过病，即可得到你的风险值与应对建议。">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧬</text></svg>">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <div class="bg">
-  <div class="bg-grid"></div>
   <div class="bg-glow bg-glow-1"></div>
   <div class="bg-glow bg-glow-2"></div>
-  <div class="bg-dna"></div>
 </div>
 
 <header class="topbar">
-  <div class="topbar-inner">
-    <a class="brand" href="#">
-      <svg viewBox="0 0 48 48" fill="none" class="brand-icon">
-        <path d="M12 6 C12 20, 36 28, 36 42" stroke="#3ee8c4" stroke-width="2.2" stroke-linecap="round"/>
-        <path d="M36 6 C36 20, 12 28, 12 42" stroke="#4db8ff" stroke-width="2.2" stroke-linecap="round"/>
-        <line x1="16" y1="14" x2="32" y2="14" stroke="#3ee8c4" stroke-width="1.6" opacity="0.6"/>
-        <line x1="18" y1="22" x2="30" y2="22" stroke="#4db8ff" stroke-width="1.6" opacity="0.6"/>
-        <line x1="18" y1="30" x2="30" y2="30" stroke="#3ee8c4" stroke-width="1.6" opacity="0.6"/>
-        <line x1="16" y1="38" x2="32" y2="38" stroke="#4db8ff" stroke-width="1.6" opacity="0.6"/>
-      </svg>
-      <span>BioScope</span>
-    </a>
-    <nav class="tabs">
-      <button class="tab active" data-panel="explore">疾病探索</button>
-      <button class="tab" data-panel="analyze">专业分析</button>
-      <button class="tab" data-panel="align">序列比对</button>
-      <button class="tab" data-panel="about">关于</button>
-    </nav>
-    <div class="status" id="status">
-      <span class="dot"></span>
-      <span id="statusText">就绪</span>
-    </div>
+  <div class="brand">
+    <svg viewBox="0 0 48 48" fill="none" class="brand-icon">
+      <path d="M12 6 C12 20, 36 28, 36 42" stroke="#3ee8c4" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M36 6 C36 20, 12 28, 12 42" stroke="#4db8ff" stroke-width="2.4" stroke-linecap="round"/>
+      <line x1="16" y1="14" x2="32" y2="14" stroke="#3ee8c4" stroke-width="1.8" opacity="0.6"/>
+      <line x1="18" y1="22" x2="30" y2="22" stroke="#4db8ff" stroke-width="1.8" opacity="0.6"/>
+      <line x1="18" y1="30" x2="30" y2="30" stroke="#3ee8c4" stroke-width="1.8" opacity="0.6"/>
+      <line x1="16" y1="38" x2="32" y2="38" stroke="#4db8ff" stroke-width="1.8" opacity="0.6"/>
+    </svg>
+    <span>遗传风险计算器</span>
   </div>
 </header>
 
-<main class="container">
+<main class="wrap">
 
-  <!-- ==================== 疾病探索（主入口） ==================== -->
-  <section class="panel active" id="panel-explore">
-
-    <div class="hero">
-      <h1>点一下，看懂一个基因</h1>
-      <p class="hero-sub">
-        你不需要会看 DNA 序列。<br>
-        选一个你听过的疾病，我们从国际基因数据库调出真实序列，<br>
-        用大白话告诉你：这个基因有多大、坏在哪里、为什么会遗传。
-      </p>
-      <div class="hero-badges">
-        <span class="hb">真实数据 · NCBI RefSeq</span>
-        <span class="hb">10 种常见遗传病</span>
-        <span class="hb">无需任何医学背景</span>
+  <!-- ============ 第一步：选疾病 ============ -->
+  <section class="step" id="step1">
+    <div class="step-head">
+      <span class="step-num">1</span>
+      <div>
+        <h2>选择要评估的疾病</h2>
+        <p>10 种常见遗传病，按遗传方式分类</p>
       </div>
     </div>
 
-    <div class="disease-grid" id="diseaseGrid">
-      <div class="loading-box"><div class="spinner"></div>正在加载疾病列表…</div>
+    <div class="disease-chips" id="diseaseChips">
+      <div class="skeleton">加载中…</div>
     </div>
-
-    <!-- 疾病详情 -->
-    <div id="diseaseDetail"></div>
   </section>
 
-  <!-- ==================== 专业分析 ==================== -->
-  <section class="panel" id="panel-analyze">
-    <div class="panel-head">
-      <h1>专业序列分析</h1>
-      <p>粘贴或上传 DNA 序列，执行 ORF 预测、密码子偏好、酶切位点等计算</p>
-    </div>
-
-    <div class="input-area">
-      <div class="input-toolbar">
-        <label class="file-btn">
-          <input type="file" id="fileInput" accept=".txt,.fa,.fasta,.seq" hidden>
-          📁 上传 FASTA
-        </label>
-        <button class="ghost-btn" id="loadExample">✨ 载入示例</button>
-        <button class="ghost-btn" id="clearSeq">清空</button>
-        <span class="seq-counter" id="seqCounter">0 bp</span>
-      </div>
-      <textarea id="sequenceInput"
-        placeholder="在此粘贴 DNA 序列（支持 FASTA 格式，自动去除换行和数字）&#10;&#10;例如：&#10;ATGGTGCATCTGACTCCTGAGGAGAAGTCTGCCGTTACTGCC...&#10;&#10;或 FASTA 格式：&#10;>HBB Homo sapiens&#10;ATGGTGCATCTGACTCCTGAG..."></textarea>
-      <div class="action-row">
-        <button class="primary-btn" id="analyzeBtn">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
-            <path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z"/>
-          </svg>
-          开始分析
-        </button>
-        <div class="examples" id="examples"></div>
+  <!-- ============ 第二步：家族史 ============ -->
+  <section class="step disabled" id="step2">
+    <div class="step-head">
+      <span class="step-num">2</span>
+      <div>
+        <h2>家族中谁患过这种病？</h2>
+        <p>不确定的可以选「不清楚」，我们会按人群基线估算</p>
       </div>
     </div>
 
-    <div class="results" id="analyzeResults"></div>
+    <div class="family-list" id="familyList">
+      <!-- JS 生成 -->
+    </div>
+
+    <button class="calc-btn" id="calcBtn" disabled>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+        <path d="M12 3v18M3 12h18"/>
+      </svg>
+      计算我的风险
+    </button>
   </section>
 
-  <!-- ==================== 序列比对 ==================== -->
-  <section class="panel" id="panel-align">
-    <div class="panel-head">
-      <h1>序列比对</h1>
-      <p>用动态规划算法比对两条 DNA 序列，支持全局 / 局部 / 线性空间三种实现</p>
+  <!-- ============ 第三步：结果 ============ -->
+  <section id="resultArea"></section>
+
+  <!-- ============ 说明 ============ -->
+  <details class="about">
+    <summary>计算依据是什么？（点开查看）</summary>
+    <div class="about-body">
+      <h4>显性遗传</h4>
+      <p>父母一方患病，子女有 <strong>50%</strong> 概率遗传（孟德尔分离定律）。若携带突变，实际发病还要乘上该病的「外显率」——比如 BRCA1 携带者终生乳腺癌风险约 70%，而非 100%。</p>
+
+      <h4>隐性遗传</h4>
+      <p>需要父母双方都是携带者，子女才有 <strong>25%</strong> 概率患病。人群中携带者比例用 Hardy-Weinberg 平衡估算（携带率 ≈ 2 × 致病基因频率）。若你有一个患病的孩子或兄弟姐妹，作为表型正常的同胞，你携带的概率是 <strong>2/3</strong>。</p>
+
+      <h4>X 连锁隐性遗传</h4>
+      <p>男性只有一条 X 染色体，携带即发病；女性有两条，通常是携带者。女性携带者的儿子有 50% 概率患病。</p>
+
+      <h4>数据来源</h4>
+      <p>BRCA1/2 终生风险取自 JAMA Oncology 2017 前瞻研究；发病率取自 OMIM 与中国出生缺陷监测数据；遗传概率为群体遗传学标准算法。</p>
+
+      <p class="warn">本工具仅用于科普与风险认知，<strong>不能替代遗传咨询与基因检测</strong>。有家族史者请前往正规医院遗传咨询门诊。</p>
     </div>
-
-    <div class="align-inputs">
-      <div class="align-box">
-        <label>序列 A</label>
-        <textarea id="seqA" placeholder="粘贴第一条序列..." spellcheck="false"></textarea>
-        <span class="len-tag" id="lenA">0 bp</span>
-      </div>
-      <div class="align-box">
-        <label>序列 B</label>
-        <textarea id="seqB" placeholder="粘贴第二条序列..." spellcheck="false"></textarea>
-        <span class="len-tag" id="lenB">0 bp</span>
-      </div>
-    </div>
-
-    <div class="method-row">
-      <label>算法</label>
-      <select id="alignMethod">
-        <option value="auto">自动选择（推荐）</option>
-        <option value="nw">Needleman-Wunsch（全局比对）</option>
-        <option value="sw">Smith-Waterman（局部比对）</option>
-        <option value="hirschberg">Hirschberg（线性空间）</option>
-      </select>
-      <button class="primary-btn" id="alignBtn">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
-          <path d="M4 12h6M14 12h6M10 8l2 4-2 4M14 8l-2 4 2 4"/>
-        </svg>
-        开始比对
-      </button>
-      <button class="ghost-btn" id="loadAlignExample">载入示例</button>
-    </div>
-
-    <div class="results" id="alignResults"></div>
-  </section>
-
-  <!-- ==================== 关于 ==================== -->
-  <section class="panel" id="panel-about">
-    <div class="panel-head">
-      <h1>关于 BioScope</h1>
-      <p>一个给所有人用的生物计算工具</p>
-    </div>
-
-    <div class="about-grid">
-      <article class="about-card">
-        <h2>🎯 为什么做这个</h2>
-        <p>
-          大多数生物信息学工具都假设你会写代码、能拿到序列文件。
-          可普通人关心的是「我听说过的这个病，到底是怎么回事」。
-        </p>
-        <p>
-          BioScope 把这两件事接上了：<strong>你点一个疾病名，程序去 NCBI 拉真实基因序列，
-          跑完分析后翻译成大白话</strong>。
-        </p>
-        <p>
-          想看技术细节随时展开，不想看就永远不用看到 ORF、RSCU 这些术语。
-        </p>
-      </article>
-
-      <article class="about-card">
-        <h2>📚 数据从哪来</h2>
-        <ul>
-          <li><strong>基因序列</strong>：NCBI RefSeq（实时拉取，不是编造的）</li>
-          <li><strong>基因序列 ID</strong>：如 HBB 对应 NM_000518.5</li>
-          <li><strong>疾病知识</strong>：OMIM、GeneReviews、ClinVar 整理</li>
-          <li><strong>突变位点</strong>：文献与 ClinVar 报道的高频位点</li>
-          <li><strong>遗传密码</strong>：NCBI 标准遗传密码表</li>
-        </ul>
-      </article>
-
-      <article class="about-card">
-        <h2>⚙️ 技术实现</h2>
-        <ul>
-          <li>后端：Python 3 + Flask，纯手写算法</li>
-          <li>比对：Needleman-Wunsch / Smith-Waterman / Hirschberg</li>
-          <li>加速：Myers 位并行，比朴素 DP 快 371 倍</li>
-          <li>前端：原生 HTML/CSS/JS，无框架</li>
-          <li>部署：nginx + gunicorn + systemd</li>
-        </ul>
-      </article>
-
-      <article class="about-card">
-        <h2>🔬 算法可验证</h2>
-        <p>项目含 9 项单元测试，全部通过：</p>
-        <ul class="test-list">
-          <li>相同序列 → 一致性 100%</li>
-          <li>单碱基替换 → 得分精确匹配公式</li>
-          <li>插入缺失 → 正确识别 indel</li>
-          <li>Hirschberg 与 NW 结果一致</li>
-          <li>密码子翻译 ATG→M 正确</li>
-          <li>酶切位点精确定位</li>
-        </ul>
-      </article>
-
-      <article class="about-card wide">
-        <h2>⚠️ 重要声明</h2>
-        <p>
-          本站内容为<strong>科普与教学用途</strong>，展示的是基因层面的公开研究结论，
-          <strong>不构成任何医疗建议</strong>。
-        </p>
-        <p>
-          基因检测结果必须由持证遗传咨询师或临床医师在结合家族史、临床症状的前提下解读。
-          如果你或家人有相关疾病疑虑，请前往正规医疗机构就诊。
-        </p>
-      </article>
-    </div>
-
-    <p class="footer-note">
-      BioScope · 生物计算课程开源项目 · 序列仅在内存中处理，不保存任何用户数据
-    </p>
-  </section>
+  </details>
 
 </main>
 
