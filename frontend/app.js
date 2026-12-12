@@ -9,6 +9,26 @@
 
   const $ = (id) => document.getElementById(id);
 
+  /**
+   * API 基路径
+   *
+   * 页面可能部署在根路径（/）或子路径（/bioscope/）下。
+   * 用绝对路径 '/api/xxx' 在子路径部署时会打到服务器根，导致 404 或返回 HTML。
+   * 这里根据当前页面 URL 自动推导 API 前缀。
+   */
+  const API_BASE = (function () {
+    let path = window.location.pathname;
+    // 去掉末尾的 index.html 或文件名
+    path = path.replace(/\/[^/]*\.html?$/i, '');
+    // 确保以 / 结尾
+    if (!path.endsWith('/')) path += '/';
+    return path;
+  })();
+
+  function api(path) {
+    return API_BASE + path.replace(/^\//, '');
+  }
+
   const state = {
     examples: [],
     diseases: [],
@@ -77,7 +97,7 @@
   async function loadDiseases() {
     const grid = $('diseaseGrid');
     try {
-      const res = await fetch('/api/diseases');
+      const res = await fetch(api('/api/diseases'));
       const data = await res.json();
       state.diseases = data.diseases || [];
 
@@ -129,7 +149,7 @@
     }, 100);
 
     try {
-      const res = await fetch('/api/disease/' + encodeURIComponent(id));
+      const res = await fetch(api('/api/disease/' + encodeURIComponent(id)));
       const data = await res.json();
 
       if (!res.ok || data.ok === false) {
@@ -382,7 +402,7 @@
 
   async function loadExamples() {
     try {
-      const res = await fetch('/api/examples');
+      const res = await fetch(api('/api/examples'));
       const data = await res.json();
       state.examples = data.examples || [];
 
@@ -422,7 +442,7 @@
     $('analyzeResults').innerHTML = '<div class="loading-box"><div class="spinner"></div>正在分析序列特征…</div>';
 
     try {
-      const data = await postJSON('/api/analyze', { sequence: raw, type: 'dna' });
+      const data = await postJSON(api('/api/analyze'), { sequence: raw, type: 'dna' });
       renderAnalyzeResult(data);
       setStatus(`分析完成 · ${data.elapsed_ms} ms`);
     } catch (e) {
@@ -568,7 +588,7 @@
     $('alignResults').innerHTML = '<div class="loading-box"><div class="spinner"></div>正在执行序列比对…</div>';
 
     try {
-      const data = await postJSON('/api/align', {
+      const data = await postJSON(api('/api/align'), {
         seq1: rawA, seq2: rawB, method: $('alignMethod').value,
       });
       renderAlignResult(data);
@@ -734,7 +754,7 @@
       }
     });
 
-    fetch('/api/health').then(r => r.json()).then(d => {
+    fetch(api('/api/health')).then(r => r.json()).then(d => {
       setStatus('就绪 · 内存可用 ' + (d.memory_available_mb > 0 ? d.memory_available_mb + ' MB' : '—'));
     }).catch(() => setStatus('就绪'));
   }
