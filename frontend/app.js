@@ -1,6 +1,7 @@
 /**
- * 遗传风险计算器 — 前端逻辑
- * 三步流程：选疾病 → 勾家族史 → 出结果
+ * 遗传风险计算器 — 前端
+ *
+ * 流程：搜索疾病 → 点击 → 弹层勾家族史 → 计算出结果
  */
 
 (function () {
@@ -8,19 +9,18 @@
 
   const $ = (id) => document.getElementById(id);
 
-  // 根据页面路径推导 API 前缀（支持根路径与子路径部署）
   const API_BASE = (function () {
     let p = window.location.pathname.replace(/\/[^/]*\.html?$/i, '');
     if (!p.endsWith('/')) p += '/';
     return p;
   })();
-
   const api = (path) => API_BASE + path.replace(/^\//, '');
 
   // ---------- 状态 ----------
   const state = {
-    diseases: [],
-    selectedId: null,
+    query: '',
+    results: [],
+    selected: null,
     family: {
       self: 'unaffected',
       parent: 'unknown',
@@ -28,6 +28,7 @@
       grandparent: 'unknown',
       aunt_uncle: 'unknown',
     },
+    timer: null,
   };
 
   const FAMILY_ROWS = [
@@ -38,73 +39,135 @@
     { key: 'aunt_uncle', label: '叔伯姑舅姨' },
   ];
 
-  const INHERIT_DESC = {
-    AD: '父母一方患病，子女约 50% 遗传',
-    AR: '需父母双方都是携带者，子女约 25% 患病',
-    XR: '男性发病，女性多为携带者',
-  };
-
   // ============================================================
-  // 初始化
+  // 搜索
   // ============================================================
 
-  async function init() {
-    await loadDiseases();
-    renderFamily();
-    bindEvents();
+  function initSearch() {
+    const input = $('searchInput');
+    const clear = $('searchClear');
+
+    input.addEventListener('input', () => {
+      const q = input.value.trim();
+      state.query = q;
+      clear.hidden = !q;
+
+      if (state.timer) clearTimeout(state.timer);
+      state.timer = setTimeout(() => doSearch(q), 180);
+    });
+
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        input.value = '';
+        input.dispatchEvent(new Event('input'));
+      }
+    });
+
+    clear.addEventListener('click', () => {
+      input.value = '';
+      input.dispatchEvent(new Event('input'));
+      input.focus();
+    });
+
+    // 首次加载：显示精选
+    doSearch('');
+
+    // 快捷标签
+    document.querySelectorAll('.quick-tag').forEach(tag => {
+      tag.addEventListener('click', () => {
+        input.value = tag.dataset.q;
+        input.dispatchEvent(new Event('input'));
+        input.focus();
+      });
+    });
   }
 
-  async function loadDiseases() {
-    const box = $('diseaseChips');
-    try {
-      const res = await fetch(api('/api/risk/diseases'));
-      const data = await res.json();
-      state.diseases = data.diseases || [];
+  async function doSearch(q) {
+    const box = $('searchResults');
+    const empty = $('searchEmpty');
 
-      if (!state.diseases.length) {
-        box.innerHTML = '<div class="skeleton">疾病列表加载失败</div>';
+    try {
+      const res = await fetch(api('/api/search?q=' + encodeURIComponent(q) + '&limit=40'));
+      const data = await res.json();
+
+      state.results = data.diseases || [];
+
+      if (!state.results.length) {
+        box.hidden = true;
+        empty.hidden = false;
+        empty.textContent = q
+          ? `没有找到「${q}」相关的疾病。试试换个别名，或输入基因名（如 BRCA1）`
+          : '数据库加载失败';
         return;
       }
 
-      box.innerHTML = state.diseases.map(d => `
-        <button class="chip" data-id="${d.id}" data-inherit="${d.inherit}">
-          <div class="chip-name">${esc(d.name)}</div>
-          <div class="chip-meta">${esc(d.gene)}</div>
-          <div class="chip-inherit">${esc(d.inherit_cn)}</div>
+      empty.hidden = true;
+      box.hidden = false;
+
+      box.innerHTML = state.results.map(r => `
+        <button class="result-item" data-omim="${esc(r.omim)}">
+          <div class="ri-main">
+            <span class="ri-name">${esc(r.name)}</span>
+            ${r.has_zh && r.name_en
+              ? `<span class="ri-en">${esc(r.name_en)}</span>`
+              : ''}
+          </div>
+          <div class="ri-meta">
+            <span class="ri-gene">${esc(r.primary_gene || r.genes[0] || '—')}</span>
+            <span class="ri-inherit">${esc(r.inherit_cn)}</span>
+            ${r.featured ? '<span class="ri-hot">常见</span>' : ''}
+          </div>
         </button>
       `).join('');
 
-      box.querySelectorAll('.chip').forEach(chip => {
-        chip.addEventListener('click', () => selectDisease(chip.dataset.id));
+      box.querySelectorAll('.result-item').forEach(el => {
+        el.addEventListener('click', () => {
+          const r = state.results.find(x => x.omim === el.dataset.omim);
+          if (r) openModal(r);
+        });
       });
 
     } catch (e) {
-      box.innerHTML = '<div class="skeleton">加载失败：' + esc(e.message) + '</div>';
+      box.hidden = true;
+      empty.hidden = false;
+      empty.textContent = '搜索失败：' + e.message;
     }
   }
 
-  function selectDisease(id) {
-    state.selectedId = id;
+  // ============================================================
+  // 弹层
+  // ============================================================
 
-    document.querySelectorAll('.chip').forEach(c => {
-      c.classList.toggle('active', c.dataset.id === id);
-    });
+  function openModal(disease) {
+    state.selected = disease;
+    state.family = {
+      self: 'unaffected',
+      parent: 'unknown',
+      sibling: 'unknown',
+      grandparent: 'unknown',
+      aunt_uncle: 'unknown',
+    };
 
-    $('step2').classList.remove('disabled');
-    $('calcBtn').disabled = false;
+    $('mdName').textContent = disease.name;
+    const meta = [];
+    if (disease.primary_gene) meta.push(disease.primary_gene);
+    if (disease.genes && disease.genes.length > 1) {
+      meta.push('等 ' + disease.gene_count + ' 个基因');
+    }
+    meta.push(disease.inherit_cn);
+    $('mdMeta').textContent = meta.join(' · ');
 
-    // 滚到第二步
-    setTimeout(() => {
-      $('step2').scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 120);
+    renderFamily();
 
-    // 清掉旧结果
-    $('resultArea').innerHTML = '';
+    $('modalMask').hidden = false;
+    document.body.style.overflow = 'hidden';
+    setTimeout(() => $('modalClose').focus(), 60);
   }
 
-  // ============================================================
-  // 家族史
-  // ============================================================
+  function closeModal() {
+    $('modalMask').hidden = true;
+    document.body.style.overflow = '';
+  }
 
   function renderFamily() {
     const list = $('familyList');
@@ -121,29 +184,28 @@
 
     list.querySelectorAll('.fam-row').forEach(rowEl => {
       const key = rowEl.dataset.key;
-
       rowEl.querySelectorAll('.opt').forEach(btn => {
         btn.addEventListener('click', () => {
           state.family[key] = btn.dataset.val;
-          updateFamilyUI();
+          syncFamilyUI();
         });
       });
     });
 
-    updateFamilyUI();
+    syncFamilyUI();
   }
 
-  function updateFamilyUI() {
+  function syncFamilyUI() {
     document.querySelectorAll('.fam-row').forEach(rowEl => {
       const key = rowEl.dataset.key;
       const val = state.family[key];
-
       rowEl.querySelectorAll('.opt').forEach(btn => {
         btn.className = 'opt';
         if (btn.dataset.val === val) {
-          const cls = val === 'affected' ? 'sel-yes'
-            : val === 'unaffected' ? 'sel-no' : 'sel-unknown';
-          btn.classList.add(cls);
+          btn.classList.add(
+            val === 'affected' ? 'sel-yes'
+              : val === 'unaffected' ? 'sel-no' : 'sel-unknown'
+          );
         }
       });
     });
@@ -154,140 +216,140 @@
   // ============================================================
 
   async function calculate() {
-    if (!state.selectedId) return;
+    if (!state.selected) return;
 
     const btn = $('calcBtn');
     btn.disabled = true;
     btn.textContent = '计算中…';
-    $('resultArea').innerHTML = '';
 
     try {
-      const res = await fetch(api('/api/risk/calculate'), {
+      const res = await fetch(api('/api/risk/calc'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          disease_id: state.selectedId,
+          omim: state.selected.omim,
           family: state.family,
         }),
       });
 
       const data = await res.json();
-
       if (!res.ok || data.ok === false) {
         throw new Error(data.error || '计算失败');
       }
 
+      closeModal();
       renderResult(data);
 
     } catch (e) {
-      $('resultArea').innerHTML = `<div class="result-card">
-        <div class="affected-box">计算失败：${esc(e.message)}</div>
-      </div>`;
+      alert('计算失败：' + e.message);
     } finally {
       btn.disabled = false;
-      btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v18M3 12h18"/></svg>计算我的风险`;
+      btn.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v18M3 12h18"/></svg>计算风险`;
     }
   }
 
   // ============================================================
-  // 结果渲染
+  // 结果
   // ============================================================
 
   function renderResult(r) {
     const d = r.disease;
+    const box = $('resultArea');
 
-    // 已患病特例
+    // 已患病
     if (r.risk_level === 'already_affected') {
-      $('resultArea').innerHTML = `
-        <div class="result-card high">
-          <div class="res-disease">${esc(d.name)} · ${esc(d.gene)} · ${esc(d.inherit_cn)}</div>
-          <div class="affected-box">
-            <strong>你已确诊患有该病。</strong><br><br>
-            本次计算评估的是「传给下一代」的风险：
-            <ul style="margin:12px 0 0 20px;line-height:2">
-              ${r.explanation.map(e => `<li>${esc(e)}</li>`).join('')}
-            </ul>
-          </div>
-        </div>`;
-      setTimeout(() => $('resultArea').scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+      box.innerHTML = `<div class="res-card high">
+        <div class="res-disease">${esc(d.name)} · ${esc(d.gene || '')} · ${esc(d.inherit_cn)}</div>
+        <div class="affected-note">
+          <strong>你已确诊该病。</strong><br><br>
+          本次评估的是「传给下一代」的风险：
+          <ul>${(r.explanation || []).map(e => `<li>${esc(e)}</li>`).join('')}</ul>
+        </div>
+      </div>`;
+      box.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
     }
 
     const risk = r.final_risk;
     const base = r.baseline_risk;
     const level = r.risk_level;
+    const hasBase = base !== null && base !== undefined;
 
-    // 数字格式化：小于 1% 保留 3 位，否则 1 位
     const fmt = (v) => v < 0.01 ? v.toFixed(4)
       : v < 1 ? v.toFixed(3)
-      : v < 10 ? v.toFixed(2)
-      : v.toFixed(1);
+      : v < 10 ? v.toFixed(2) : v.toFixed(1);
 
-    // 对比条：以两者中较大者为 100%
-    const maxVal = Math.max(risk, base, 0.001);
-    const youPct = Math.max(3, (risk / maxVal) * 100);
-    const basePct = Math.max(3, (base / maxVal) * 100);
+    let compareHtml = '';
+    if (hasBase) {
+      const maxVal = Math.max(risk, base, 0.001);
+      const youPct = Math.max(3, (risk / maxVal) * 100);
+      const basePct = Math.max(3, (base / maxVal) * 100);
+      compareHtml = `
+        <div class="compare-block">
+          <div class="cb-title">与普通人群对比</div>
+          <div class="cb-row">
+            <span class="cb-label">你</span>
+            <div class="cb-track">
+              <div class="cb-fill you ${level}" style="width:${youPct}%">${fmt(risk)}%</div>
+            </div>
+          </div>
+          <div class="cb-row">
+            <span class="cb-label">普通人</span>
+            <div class="cb-track">
+              <div class="cb-fill base" style="width:${basePct}%">${fmt(base)}%</div>
+            </div>
+          </div>
+        </div>`;
+    } else {
+      compareHtml = `
+        <div class="no-base-note">
+          该病暂无可靠的人群发病率数据，因此只给出<strong>遗传概率</strong>而非绝对风险。
+        </div>`;
+    }
 
-    const levelCls = level;
-
-    let html = `<div class="result-card ${levelCls}">
-      <div class="res-disease">${esc(d.name)} · ${esc(d.gene)} · ${esc(d.inherit_cn)}</div>
+    box.innerHTML = `<div class="res-card ${level}">
+      <div class="res-disease">${esc(d.name)} · ${esc(d.gene || '')} · ${esc(d.inherit_cn)}</div>
 
       <div class="res-main">
-        <div class="res-number ${levelCls}">${fmt(risk)}</div>
-        <div class="res-unit">%</div>
+        <span class="res-num ${level}">${fmt(risk)}</span>
+        <span class="res-unit">%</span>
       </div>
-      <div class="res-level ${levelCls}">${esc(r.risk_level_cn || '')}</div>
-      <div style="font-size:13.5px;color:var(--text-2);margin-bottom:4px">${esc(d.unit)}</div>
+      <span class="res-level ${level}">${esc(r.risk_level_cn || '')}</span>
+      <div class="res-unit-label">${esc(d.unit || '遗传风险')}</div>
 
-      <div class="compare-wrap">
-        <div class="compare-title">与普通人群对比</div>
-        <div class="compare-row">
-          <span class="compare-label">你</span>
-          <div class="compare-track">
-            <div class="compare-fill you ${levelCls}" style="width:${youPct}%">${fmt(risk)}%</div>
-          </div>
-        </div>
-        <div class="compare-row">
-          <span class="compare-label">普通人</span>
-          <div class="compare-track">
-            <div class="compare-fill base" style="width:${basePct}%">${fmt(base)}%</div>
-          </div>
-        </div>
+      ${compareHtml}
+
+      <div class="block">
+        <div class="block-title">为什么是这个结果</div>
+        ${(r.explanation || []).map(t => `<div class="block-item">${esc(t)}</div>`).join('')}
       </div>
 
-      <div class="explain-block">
-        <div class="explain-title">为什么是这个结果</div>
-        ${(r.explanation || []).map(t => `<div class="explain-item">${esc(t)}</div>`).join('')}
-      </div>
-
-      <div class="advice-block">
-        <div class="explain-title">接下来可以做什么</div>
+      <div class="block">
+        <div class="block-title">接下来可以做什么</div>
         ${(d.advice || []).map(t => `<div class="advice-item">${esc(t)}</div>`).join('')}
       </div>
 
-      <details class="res-tech">
+      <details class="tech">
         <summary>展开计算细节</summary>
         <div class="tech-grid">
-          ${(r.carrier_probability !== undefined)
-            ? `<div class="tech-box"><div class="tech-k">你携带突变的概率</div><div class="tech-v">${fmt(r.carrier_probability)}%</div></div>`
+          ${r.carrier_probability !== undefined
+            ? `<div class="tech-box"><div class="tech-k">携带概率</div><div class="tech-v">${fmt(r.carrier_probability)}%</div></div>`
             : ''}
-          ${(r.carrier_risk_if_carrier !== undefined)
-            ? `<div class="tech-box"><div class="tech-k">携带者发病风险</div><div class="tech-v">${fmt(r.carrier_risk_if_carrier)}%</div></div>`
+          ${hasBase
+            ? `<div class="tech-box"><div class="tech-k">人群基线</div><div class="tech-v">${fmt(base)}%</div></div>`
             : ''}
-          <div class="tech-box"><div class="tech-k">人群基线</div><div class="tech-v">${fmt(base)}%</div></div>
-          <div class="tech-box"><div class="tech-k">计算模型</div><div class="tech-v" style="font-size:11.5px">${esc((r.detail || {}).model || '—')}</div></div>
+          <div class="tech-box"><div class="tech-k">OMIM</div><div class="tech-v">${esc(d.omim || '—')}</div></div>
+          <div class="tech-box"><div class="tech-k">遗传方式</div><div class="tech-v" style="font-size:11.5px">${esc(d.inherit_cn)}</div></div>
         </div>
-        ${r.base_note ? `<div class="tech-note"><strong>基线依据：</strong>${esc(r.base_note)}</div>` : ''}
-        ${r.carrier_note ? `<div class="tech-note"><strong>携带者风险依据：</strong>${esc(r.carrier_note)}</div>` : ''}
+        ${d.genes && d.genes.length
+          ? `<div class="tech-note"><strong>相关基因：</strong>${d.genes.map(esc).join('、')}</div>`
+          : ''}
+        <div class="tech-note"><strong>数据来源：</strong>HPO（Human Phenotype Ontology）、OMIM</div>
         <div class="tech-note"><strong>计算耗时：</strong>${r.elapsed_ms} ms</div>
       </details>
     </div>`;
 
-    $('resultArea').innerHTML = html;
-    setTimeout(() => {
-      $('resultArea').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 100);
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   // ============================================================
@@ -299,8 +361,18 @@
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
-  function bindEvents() {
+  function init() {
+    initSearch();
+
+    $('modalClose').addEventListener('click', closeModal);
+    $('modalMask').addEventListener('click', (e) => {
+      if (e.target === $('modalMask')) closeModal();
+    });
     $('calcBtn').addEventListener('click', calculate);
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !$('modalMask').hidden) closeModal();
+    });
   }
 
   if (document.readyState === 'loading') {

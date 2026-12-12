@@ -612,6 +612,202 @@ def _risk_level(risk: float, baseline: float):
         return 'low', '接近普通人群'
 
 
+def calculate_disease_risk(disease: Dict, family: Dict[str, str]) -> Dict:
+    """
+    通用疾病风险计算（适用于数据库里任意疾病）
+
+    与 calculate_risk 的区别：
+    - calculate_risk 用硬编码的 DISEASES（有发病率基线）
+    - 本函数用数据库条目，多数没有基线数据
+
+    风险模型：
+      有基线数据 → 完整计算（携带概率 × 外显率，并对比人群）
+      无基线数据 → 只算遗传概率（如「父母患病 → 50% 遗传概率」）
+    """
+    inherit = disease.get('inherit', 'AD')
+    name = disease.get('name', '')
+    genes = disease.get('genes', [])
+    primary = disease.get('primary_gene') or (genes[0] if genes else '')
+
+    # 检查是否有核实过的基线数据
+    hardcoded = None
+    for d in DISEASES:
+        if d['gene'].split(' / ')[0] == primary or d['name'] == name:
+            hardcoded = d
+            break
+
+    if hardcoded:
+        # 有基线：用完整模型
+        r = calculate_risk(hardcoded['id'], family)
+        if r.get('ok'):
+            r['disease'] = {
+                'id': disease['id'],
+                'omim': disease['omim'],
+                'name': name,
+                'gene': primary,
+                'genes': genes,
+                'inherit': inherit,
+                'inherit_cn': disease.get('inherit_cn', ''),
+                'unit': hardcoded['unit'],
+                'advice': hardcoded['advice'],
+                'has_baseline': True,
+            }
+        return r
+
+    # 无基线：只算遗传概率
+    return _calc_generic(disease, family)
+
+
+def _calc_generic(disease: Dict, family: Dict[str, str]) -> Dict:
+    """
+    无基线数据的通用遗传风险计算
+
+    只回答「遗传概率是多少」，不做人群对比。
+    """
+    inherit = disease.get('inherit', 'AD')
+    name = disease.get('name', '')
+    genes = disease.get('genes', [])
+    primary = disease.get('primary_gene') or (genes[0] if genes else '')
+    inherit_cn = disease.get('inherit_cn', '')
+
+    reasons = []
+    carrier_prob = 0.0
+    final_risk = 0.0
+
+    self_status = family.get('self', 'unknown')
+    if self_status == 'affected':
+        return {
+            'ok': True,
+            'final_risk': 100.0,
+            'risk_level': 'already_affected',
+            'risk_level_cn': '已患病',
+            'summary': '你已确诊该病，本次评估的是传给下一代的风险',
+            'explanation': [
+                '你本人携带致病突变。',
+                '你的每个子女有 50% 概率遗传该突变（显性遗传时可能发病）。'
+                if inherit == 'AD' else
+                '你的子女至少会成为携带者；若配偶也携带，子女有 25% 概率患病。',
+            ],
+            'detail': {'model': '已知患病'},
+            'disease': {
+                'id': disease['id'], 'omim': disease['omim'], 'name': name,
+                'gene': primary, 'genes': genes, 'inherit': inherit,
+                'inherit_cn': inherit_cn, 'unit': '子代风险',
+                'advice': [f'建议前往遗传咨询门诊评估 {name} 的生育风险'],
+                'has_baseline': False,
+            },
+            'baseline_risk': None,
+        }
+
+    parent_aff = family.get('parent') == 'affected'
+    sibling_aff = family.get('sibling') == 'affected'
+    gp_aff = family.get('grandparent') == 'affected'
+    aunt_aff = family.get('aunt_uncle') == 'affected'
+
+    if inherit in ('AD', 'XD'):
+        # 显性遗传：父母一方患病 → 1/2
+        if parent_aff:
+            carrier_prob = 0.5
+            reasons.append('父母一方患病 → 你遗传该突变的概率为 50%（孟德尔分离定律）')
+        elif sibling_aff:
+            carrier_prob = 0.25
+            reasons.append('兄弟姐妹患病但父母未患病 → 可能为新生突变或外显不全，你携带概率约 25%')
+        elif gp_aff:
+            carrier_prob = 0.125
+            reasons.append('祖父母患病 → 你携带概率约 12.5%')
+        elif aunt_aff:
+            carrier_prob = 0.0625
+            reasons.append('叔伯姑舅姨患病 → 你携带概率约 6.25%')
+        else:
+            carrier_prob = 0.001
+            reasons.append(f'未提供患病亲属信息 → {name} 属罕见病，普通人携带概率极低')
+
+        # 显性遗传携带即高概率发病（除非外显率低）
+        final_risk = carrier_prob * 100
+
+        reasons.append(
+            '这是显性遗传病：携带一个致病拷贝即可能发病，'
+            '实际风险还取决于该病的「外显率」'
+        )
+
+    elif inherit in ('AR', 'XR'):
+        # 隐性遗传
+        if parent_aff:
+            carrier_prob = 1.0 if inherit == 'AR' else 0.5
+            reasons.append('父母一方患病 → 你必然/很可能携带一个致病等位基因')
+        elif sibling_aff:
+            carrier_prob = 2 / 3 if inherit == 'AR' else 0.5
+            reasons.append('兄弟姐妹患病而你表型正常 → 携带概率约 %.0f%%' % (carrier_prob * 100))
+        elif gp_aff:
+            carrier_prob = 0.5
+            reasons.append('祖父母患病 → 你携带概率约 50%')
+        elif aunt_aff:
+            carrier_prob = 0.25
+            reasons.append('叔伯姑舅姨患病 → 你携带概率约 25%')
+        else:
+            carrier_prob = 0.01
+            reasons.append(f'未提供患病亲属信息 → 该病在人群中罕见，携带概率约 1%')
+
+        # 隐性遗传：需要配偶也携带才会患病
+        final_risk = carrier_prob * 0.01 * 0.25 * 100
+
+        reasons.append(
+            '这是隐性遗传病：只有父母双方都携带致病基因时，子女才有 25% 概率患病。'
+        )
+        reasons.append(
+            '因此即使你是携带者，只要配偶不携带，子女通常不会患病（只会成为携带者）。'
+            if inherit == 'AR' else
+            'X 连锁遗传：男性携带即发病，女性多为携带者。女性携带者的儿子有 50% 概率患病。'
+        )
+
+    else:
+        carrier_prob = 0.01
+        final_risk = 1.0
+        reasons.append('该病的遗传方式为多因素或不确定，无法给出精确概率')
+
+    # 风险分级
+    if final_risk >= 10:
+        level, level_cn = 'high', '高风险'
+    elif final_risk >= 5:
+        level, level_cn = 'moderate', '中等风险'
+    elif final_risk >= 1:
+        level, level_cn = 'slightly_elevated', '略高于平均'
+    else:
+        level, level_cn = 'low', '低风险'
+
+    return {
+        'ok': True,
+        'final_risk': round(final_risk, 3),
+        'risk_level': level,
+        'risk_level_cn': level_cn,
+        'baseline_risk': None,
+        'carrier_probability': round(carrier_prob * 100, 2),
+        'summary': '你的遗传风险约 %.2f%%（暂无该病的人群基线数据）' % final_risk,
+        'explanation': reasons,
+        'detail': {
+            'model': '孟德尔分离定律',
+            'carrier_prob': round(carrier_prob * 100, 2),
+            'has_baseline': False,
+        },
+        'disease': {
+            'id': disease['id'],
+            'omim': disease['omim'],
+            'name': name,
+            'gene': primary,
+            'genes': genes,
+            'inherit': inherit,
+            'inherit_cn': inherit_cn,
+            'unit': '遗传风险',
+            'advice': [
+                f'本工具暂无 {name} 的人群发病率数据，因此只给出遗传概率而非绝对风险',
+                '有家族史者建议前往正规医院遗传咨询门诊',
+                '可通过基因检测明确是否携带致病突变',
+            ],
+            'has_baseline': False,
+        },
+    }
+
+
 def get_disease_list() -> List[Dict]:
     """疾病列表（用于前端选择）"""
     return [

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>遗传风险计算器</title>
-<meta name="description" content="根据家族史计算遗传病风险。选择疾病、勾选家族中谁患过病，即可得到你的风险值与应对建议。">
+<meta name="description" content="搜索疾病名，勾选家族史，算出你的遗传风险。支持通俗名称模糊搜索。">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧬</text></svg>">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -31,44 +31,66 @@
 
 <main class="wrap">
 
-  <!-- ============ 第一步：选疾病 ============ -->
-  <section class="step" id="step1">
-    <div class="step-head">
-      <span class="step-num">1</span>
-      <div>
-        <h2>选择要评估的疾病</h2>
-        <p>10 种常见遗传病，按遗传方式分类</p>
-      </div>
-    </div>
+  <!-- ============ 搜索区 ============ -->
+  <section class="search-zone" id="searchZone">
+    <h1 class="search-title">你或家人有哪种病？</h1>
+    <p class="search-sub">输入疾病名称，支持常见叫法 —— 比如「老年痴呆」「血友病」「蓝嘴唇」</p>
 
-    <div class="disease-chips" id="diseaseChips">
-      <div class="skeleton">加载中…</div>
-    </div>
-  </section>
-
-  <!-- ============ 第二步：家族史 ============ -->
-  <section class="step disabled" id="step2">
-    <div class="step-head">
-      <span class="step-num">2</span>
-      <div>
-        <h2>家族中谁患过这种病？</h2>
-        <p>不确定的可以选「不清楚」，我们会按人群基线估算</p>
-      </div>
-    </div>
-
-    <div class="family-list" id="familyList">
-      <!-- JS 生成 -->
-    </div>
-
-    <button class="calc-btn" id="calcBtn" disabled>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
-        <path d="M12 3v18M3 12h18"/>
+    <div class="search-box">
+      <svg class="search-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+        <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
       </svg>
-      计算我的风险
-    </button>
+      <input type="text" id="searchInput" placeholder="输入疾病名称…" autocomplete="off" spellcheck="false">
+      <button class="search-clear" id="searchClear" hidden>✕</button>
+    </div>
+
+    <div class="quick-tags" id="quickTags">
+      <button class="quick-tag" data-q="老年痴呆">老年痴呆</button>
+      <button class="quick-tag" data-q="血友病">血友病</button>
+      <button class="quick-tag" data-q="地贫">地中海贫血</button>
+      <button class="quick-tag" data-q="蚕豆病">蚕豆病</button>
+      <button class="quick-tag" data-q="渐冻症">渐冻症</button>
+      <button class="quick-tag" data-q="脆骨病">脆骨病</button>
+      <button class="quick-tag" data-q="乳腺癌">乳腺癌</button>
+    </div>
+
+    <div class="search-results" id="searchResults" hidden></div>
+    <div class="search-empty" id="searchEmpty" hidden></div>
   </section>
 
-  <!-- ============ 第三步：结果 ============ -->
+  <!-- ============ 家族史弹层 ============ -->
+  <div class="modal-mask" id="modalMask" hidden>
+    <div class="modal" id="modal">
+      <div class="modal-head">
+        <div class="modal-disease">
+          <div class="md-name" id="mdName"></div>
+          <div class="md-meta" id="mdMeta"></div>
+        </div>
+        <button class="modal-close" id="modalClose" aria-label="关闭">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+            <path d="M6 6l12 12M18 6L6 18"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <p class="modal-question">家族中有谁患过这个病？</p>
+
+        <div class="family-list" id="familyList"></div>
+      </div>
+
+      <div class="modal-foot">
+        <button class="btn-calc" id="calcBtn">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <path d="M12 3v18M3 12h18"/>
+          </svg>
+          计算风险
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 结果 ============ -->
   <section id="resultArea"></section>
 
   <!-- ============ 说明 ============ -->
@@ -76,16 +98,16 @@
     <summary>计算依据是什么？（点开查看）</summary>
     <div class="about-body">
       <h4>显性遗传</h4>
-      <p>父母一方患病，子女有 <strong>50%</strong> 概率遗传（孟德尔分离定律）。若携带突变，实际发病还要乘上该病的「外显率」——比如 BRCA1 携带者终生乳腺癌风险约 70%，而非 100%。</p>
+      <p>父母一方患病，子女有 <strong>50%</strong> 概率遗传。若携带突变，实际发病还要乘上该病的「外显率」——比如 BRCA1 携带者终生乳腺癌风险约 70%，而非 100%。</p>
 
       <h4>隐性遗传</h4>
-      <p>需要父母双方都是携带者，子女才有 <strong>25%</strong> 概率患病。人群中携带者比例用 Hardy-Weinberg 平衡估算（携带率 ≈ 2 × 致病基因频率）。若你有一个患病的孩子或兄弟姐妹，作为表型正常的同胞，你携带的概率是 <strong>2/3</strong>。</p>
+      <p>需要父母双方都是携带者，子女才有 <strong>25%</strong> 概率患病。若你有一个患病的孩子或兄弟姐妹，作为表型正常的同胞，你携带的概率是 <strong>2/3</strong>。</p>
 
       <h4>X 连锁隐性遗传</h4>
       <p>男性只有一条 X 染色体，携带即发病；女性有两条，通常是携带者。女性携带者的儿子有 50% 概率患病。</p>
 
       <h4>数据来源</h4>
-      <p>BRCA1/2 终生风险取自 JAMA Oncology 2017 前瞻研究；发病率取自 OMIM 与中国出生缺陷监测数据；遗传概率为群体遗传学标准算法。</p>
+      <p>疾病与基因对应关系来自 HPO（Human Phenotype Ontology）、MONDO 疾病本体与 OMIM；BRCA1/2 终生风险取自 JAMA Oncology 2017 前瞻研究。</p>
 
       <p class="warn">本工具仅用于科普与风险认知，<strong>不能替代遗传咨询与基因检测</strong>。有家族史者请前往正规医院遗传咨询门诊。</p>
     </div>

@@ -28,6 +28,7 @@ import align_engine
 import diseases
 import ncbi_client
 import genetic_risk
+import disease_db
 
 FRONTEND_DIR = Path(__file__).parent.parent / 'frontend'
 
@@ -257,7 +258,86 @@ def api_quick():
 
 
 # ============================================================
-# API: 遗传风险计算器（主功能）
+# API: 疾病搜索与风险计算（新接口）
+# ============================================================
+
+@app.route('/api/search')
+def api_search():
+    """
+    模糊搜索疾病
+
+    参数：q（搜索词）
+    支持中文名、别名、英文名、基因名、OMIM ID、拼音首字母
+    """
+    q = request.args.get('q', '').strip()
+    limit = min(int(request.args.get('limit', 30)), 100)
+
+    try:
+        results = disease_db.search(q, limit)
+        return jsonify({
+            'ok': True,
+            'query': q,
+            'count': len(results),
+            'diseases': results,
+        })
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@app.route('/api/stats')
+def api_stats():
+    """数据库统计"""
+    try:
+        return jsonify({'ok': True, **disease_db.get_stats()})
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@app.route('/api/risk/calc', methods=['POST'])
+def api_risk_calc():
+    """
+    风险计算（基于数据库中的疾病）
+
+    输入：
+    {
+      "omim": "603903",
+      "family": {"self": "unaffected", "parent": "affected", ...}
+    }
+
+    输出：风险值 + 解释 + 建议
+    只有核实过发病率的疾病才返回基线对比。
+    """
+    t0 = time.perf_counter()
+
+    try:
+        data = request.get_json(force=True, silent=True) or {}
+        omim = str(data.get('omim', '')).strip()
+        family = data.get('family') or {}
+
+        if not omim:
+            return jsonify({'ok': False, 'error': '请先选择疾病'}), 400
+
+        disease = disease_db.get_by_id(omim)
+        if not disease:
+            return jsonify({'ok': False, 'error': '未找到该疾病'}), 404
+
+        # 清洗家族史
+        clean = {}
+        for k in ['self', 'parent', 'sibling', 'grandparent', 'aunt_uncle']:
+            v = family.get(k, 'unknown')
+            clean[k] = v if v in ('affected', 'unaffected', 'unknown') else 'unknown'
+
+        result = genetic_risk.calculate_disease_risk(disease, clean)
+        result['elapsed_ms'] = round((time.perf_counter() - t0) * 1000, 2)
+
+        return jsonify(result)
+
+    except Exception as e:
+        return jsonify({'ok': False, 'error': f'计算失败: {str(e)}'}), 500
+
+
+# ============================================================
+# API: 遗传风险计算器（旧接口，保留兼容）
 # ============================================================
 
 @app.route('/api/risk/diseases')
