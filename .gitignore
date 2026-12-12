@@ -33,3 +33,9 @@ Thumbs.db
 *.key
 .env
 .env.*
+
+# 测试产物
+.test-out/
+frontend/_test_*.html
+frontend/_m_*.html
+frontend/_tmp.html
