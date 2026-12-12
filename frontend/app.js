@@ -1,6 +1,7 @@
 /**
  * BioScope 前端逻辑
- * 纯原生 JS，无框架依赖
+ * 主入口：疾病探索（面向普通人）
+ * 保留：专业序列分析 / 序列比对
  */
 
 (function () {
@@ -8,10 +9,11 @@
 
   const $ = (id) => document.getElementById(id);
 
-  // ---------- 状态 ----------
   const state = {
     examples: [],
-    busy: false,
+    diseases: [],
+    activeDisease: null,
+    currentPanel: 'explore',
   };
 
   // ---------- 工具 ----------
@@ -28,12 +30,8 @@
 
   function cleanSeq(raw) {
     return (raw || '')
-      .split('\n')
-      .filter(l => !l.startsWith('>'))
-      .join('')
-      .replace(/[^a-zA-Z]/g, '')
-      .toUpperCase()
-      .replace(/U/g, 'T');
+      .split('\n').filter(l => !l.startsWith('>')).join('')
+      .replace(/[^a-zA-Z]/g, '').toUpperCase().replace(/U/g, 'T');
   }
 
   async function postJSON(url, body) {
@@ -43,13 +41,22 @@
       body: JSON.stringify(body),
     });
     const data = await res.json().catch(() => ({ ok: false, error: '服务器返回了非 JSON 响应' }));
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `HTTP ${res.status}`);
-    }
+    if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
     return data;
   }
 
-  // ---------- 标签切换 ----------
+  function errorBox(msg) {
+    return `<div class="error-box">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+        <circle cx="12" cy="12" r="10"/><path d="M12 8v5M12 16h.01"/>
+      </svg>
+      <div>${esc(msg)}</div>
+    </div>`;
+  }
+
+  // ============================================================
+  // 标签切换
+  // ============================================================
   function initTabs() {
     document.querySelectorAll('.tab').forEach(tab => {
       tab.addEventListener('click', () => {
@@ -57,15 +64,273 @@
         document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
         tab.classList.add('active');
         $('panel-' + tab.dataset.panel).classList.add('active');
+        state.currentPanel = tab.dataset.panel;
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
     });
   }
 
-  // ---------- 序列计数 ----------
+  // ============================================================
+  // 疾病探索
+  // ============================================================
+
+  async function loadDiseases() {
+    const grid = $('diseaseGrid');
+    try {
+      const res = await fetch('/api/diseases');
+      const data = await res.json();
+      state.diseases = data.diseases || [];
+
+      if (!state.diseases.length) {
+        grid.innerHTML = errorBox('疾病列表加载失败');
+        return;
+      }
+
+      grid.innerHTML = state.diseases.map(d => `
+        <button class="disease-card" data-id="${d.id}">
+          <span class="dc-arrow">›</span>
+          <div class="dc-name">${esc(d.name)}</div>
+          <div class="dc-alias">${esc(d.alias)}</div>
+          <div class="dc-row">
+            <span class="dc-gene">${esc(d.gene)}</span>
+            <span>${esc(d.chromosome)}</span>
+          </div>
+          <div class="dc-row">
+            <span class="dc-inherit">${esc(d.inheritance)}</span>
+          </div>
+          <div class="dc-tags">
+            ${(d.tags || []).map(t => `<span class="dc-tag">${esc(t)}</span>`).join('')}
+          </div>
+        </button>
+      `).join('');
+
+      grid.querySelectorAll('.disease-card').forEach(card => {
+        card.addEventListener('click', () => showDisease(card.dataset.id));
+      });
+
+    } catch (e) {
+      grid.innerHTML = errorBox('疾病列表加载失败：' + e.message);
+    }
+  }
+
+  async function showDisease(id) {
+    // 高亮当前卡片
+    document.querySelectorAll('.disease-card').forEach(c => {
+      c.classList.toggle('active', c.dataset.id === id);
+    });
+
+    const box = $('diseaseDetail');
+    box.innerHTML = `<div class="loading-box"><div class="spinner"></div>正在从 NCBI 调取 ${esc(id)} 的基因序列…</div>`;
+    setStatus('获取基因序列中…', 'busy');
+
+    // 滚动到详情
+    setTimeout(() => {
+      box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 100);
+
+    try {
+      const res = await fetch('/api/disease/' + encodeURIComponent(id));
+      const data = await res.json();
+
+      if (!res.ok || data.ok === false) {
+        box.innerHTML = errorBox(data.error || '加载失败');
+        setStatus('加载失败', 'error');
+        return;
+      }
+
+      state.activeDisease = data;
+      renderDiseaseDetail(data);
+      setStatus(`已解读 ${data.disease.name} · ${data.elapsed_ms} ms`);
+
+    } catch (e) {
+      box.innerHTML = errorBox('加载失败：' + e.message);
+      setStatus('加载失败', 'error');
+    }
+  }
+
+  function renderDiseaseDetail(data) {
+    const d = data.disease;
+    const box = $('diseaseDetail');
+    let html = '';
+
+    // ---- 顶部信息 ----
+    html += `<div class="detail-hero">
+      <div class="dh-top">
+        <span class="dh-title">${esc(d.name)}</span>
+        <span class="dh-alias">${esc(d.alias)}</span>
+      </div>
+      <div class="dh-gene-line">
+        <span class="dh-gene-btn">🧬 ${esc(d.gene)}</span>
+        <span class="dh-gene-full">${esc(d.gene_full)}</span>
+      </div>
+      <div class="dh-facts">
+        <div class="dh-fact">
+          <div class="dh-fact-k">基因位置</div>
+          <div class="dh-fact-v">${esc(d.chromosome)}</div>
+        </div>
+        <div class="dh-fact">
+          <div class="dh-fact-k">遗传方式</div>
+          <div class="dh-fact-v">${esc(d.inheritance)}</div>
+        </div>
+        <div class="dh-fact">
+          <div class="dh-fact-k">人群分布</div>
+          <div class="dh-fact-v">${esc(d.population)}</div>
+        </div>
+      </div>
+    </div>`;
+
+    // ---- 通俗解读（主体）----
+    html += `<div class="plain-section">
+      <div class="ps-label">这个病是怎么回事</div>
+      <div class="plain-text">${esc(d.plain).replace(/\n/g, '<br>')}</div>
+    </div>`;
+
+    // ---- 洞察卡片 ----
+    if (data.insights && data.insights.length) {
+      html += `<div class="insight-list">
+        ${data.insights.map(i => `
+          <div class="insight-item ${i.icon}">
+            <div class="ii-title">${esc(i.title)}</div>
+            <div class="ii-text">${esc(i.text)}</div>
+          </div>
+        `).join('')}
+      </div>`;
+    }
+
+    // ---- 技术细节（默认收起）----
+    const src = data.sequence_source || {};
+    const techContent = buildTechContent(data);
+
+    html += `<div class="tech-toggle" id="techToggle">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+        <path d="M6 9l6 6 6-6"/>
+      </svg>
+      展开技术细节（基因序列、ORF、突变位点）
+    </div>
+    <div class="tech-content" id="techContent">
+      ${techContent}
+    </div>`;
+
+    box.innerHTML = html;
+
+    // 技术细节折叠
+    const toggle = $('techToggle');
+    const content = $('techContent');
+    if (toggle && content) {
+      toggle.addEventListener('click', () => {
+        const open = toggle.classList.toggle('open');
+        content.classList.toggle('open', open);
+        toggle.innerHTML = toggle.innerHTML.replace(
+          open ? '展开技术细节（基因序列、ORF、突变位点）' : '收起技术细节',
+          open ? '收起技术细节' : '展开技术细节（基因序列、ORF、突变位点）'
+        );
+      });
+    }
+
+    // 详情内也滚动到可视
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function buildTechContent(data) {
+    const src = data.sequence_source || {};
+    let h = '';
+
+    // ---- 数据来源 ----
+    h += `<div class="card">
+      <div class="card-title">数据来源
+        ${src.cached
+          ? '<span class="source-badge">缓存</span>'
+          : '<span class="source-badge live">实时获取</span>'}
+      </div>
+      <div class="seq-meta">
+        <span>数据库：${esc(src.database || 'NCBI')}</span>
+        <span>登录号：<span class="hl">${esc(src.accession || '—')}</span></span>
+        ${src.url ? `<a href="${esc(src.url)}" target="_blank" rel="noopener">在 NCBI 查看 ↗</a>` : ''}
+        ${data.sequence_length ? `<span>序列长度：${data.sequence_length.toLocaleString()} bp</span>` : ''}
+      </div>
+      ${src.header ? `<div class="hint" style="font-family:var(--mono);font-size:11.5px">${esc(src.header)}</div>` : ''}
+      ${data.sequence_error ? `<div class="error-box" style="margin-top:12px">序列获取失败：${esc(data.sequence_error)}</div>` : ''}
+    </div>`;
+
+    // ---- 基础指标 ----
+    if (data.basic) {
+      const b = data.basic;
+      h += `<div class="card">
+        <div class="card-title">序列指标</div>
+        <div class="stat-grid">
+          <div class="stat-box"><div class="k">长度</div><div class="v">${b.length.toLocaleString()}<span class="unit">bp</span></div></div>
+          <div class="stat-box"><div class="k">GC 含量</div><div class="v">${b.gc_content}<span class="unit">%</span></div></div>
+          <div class="stat-box"><div class="k">AT 含量</div><div class="v">${b.at_content}<span class="unit">%</span></div></div>
+          <div class="stat-box"><div class="k">分子量</div><div class="v">${(b.molecular_weight / 1000).toFixed(1)}<span class="unit">kDa</span></div></div>
+        </div>
+      </div>`;
+    }
+
+    // ---- 突变位点 ----
+    const tech = data.disease.technical || {};
+    if (Object.keys(tech).length) {
+      h += `<div class="card">
+        <div class="card-title">致病突变</div>
+        <table class="data-table">
+          <tbody>
+            ${tech.mutation_type ? `<tr><td style="width:140px;color:var(--text-3)">突变类型</td><td>${esc(tech.mutation_type)}</td></tr>` : ''}
+            ${tech.codon_change ? `<tr><td style="color:var(--text-3)">密码子变化</td><td class="hl">${esc(tech.codon_change)}</td></tr>` : ''}
+            ${tech.aa_change ? `<tr><td style="color:var(--text-3)">氨基酸变化</td><td>${esc(tech.aa_change)}</td></tr>` : ''}
+            ${tech.position ? `<tr><td style="color:var(--text-3)">常见位点</td><td>${esc(tech.position)}</td></tr>` : ''}
+            ${tech.pathology ? `<tr><td style="color:var(--text-3)">病理机制</td><td>${esc(tech.pathology)}</td></tr>` : ''}
+          </tbody>
+        </table>
+      </div>`;
+    }
+
+    // ---- ORF ----
+    if (data.longest_orf) {
+      const o = data.longest_orf;
+      h += `<div class="card">
+        <div class="card-title">最长开放阅读框</div>
+        <div class="stat-grid">
+          <div class="stat-box"><div class="k">核苷酸</div><div class="v">${o.length_nt}<span class="unit">bp</span></div></div>
+          <div class="stat-box"><div class="k">氨基酸</div><div class="v">${o.length_aa}<span class="unit">aa</span></div></div>
+        </div>
+        ${o.protein_preview ? `<div class="hint" style="font-family:var(--mono);margin-top:12px">${esc(o.protein_preview)}${o.protein_preview.length >= 60 ? '…' : ''}</div>` : ''}
+      </div>`;
+    }
+
+    // ---- 基因序列 ----
+    if (data.sequence_preview) {
+      h += `<div class="card">
+        <div class="card-title">基因序列（前 400 bp）</div>
+        <div class="seq-viewer">${colorizeSeq(data.sequence_preview)}</div>
+        <div class="legend" style="margin-top:10px">
+          <span><span class="swatch" style="background:#4db8ff"></span>A</span>
+          <span><span class="swatch" style="background:#ff5c8a"></span>T</span>
+          <span><span class="swatch" style="background:#ffc857"></span>G</span>
+          <span><span class="swatch" style="background:#3ee8c4"></span>C</span>
+        </div>
+        ${data.sequence_length > 400
+          ? `<div class="hint">完整序列共 ${data.sequence_length.toLocaleString()} bp，可在上方 NCBI 链接查看</div>`
+          : ''}
+      </div>`;
+    }
+
+    return h;
+  }
+
+  function colorizeSeq(seq) {
+    return String(seq || '').split('').map(c => {
+      const cls = 'nt-' + c.toLowerCase();
+      return `<span class="${cls}">${c}</span>`;
+    }).join('');
+  }
+
+  // ============================================================
+  // 专业分析
+  // ============================================================
+
   function initCounter() {
     const ta = $('sequenceInput');
     const counter = $('seqCounter');
+    if (!ta) return;
     const update = () => {
       const n = cleanSeq(ta.value).length;
       counter.textContent = n.toLocaleString() + ' bp';
@@ -73,27 +338,29 @@
     };
     ta.addEventListener('input', update);
 
-    const taA = $('seqA');
-    const taB = $('seqB');
-    const la = $('lenA');
-    const lb = $('lenB');
-    const updA = () => {
-      const n = cleanSeq(taA.value).length;
-      la.textContent = n.toLocaleString() + ' bp';
-      la.style.color = n > 2000 ? 'var(--pink)' : 'var(--text-3)';
-    };
-    const updB = () => {
-      const n = cleanSeq(taB.value).length;
-      lb.textContent = n.toLocaleString() + ' bp';
-      lb.style.color = n > 2000 ? 'var(--pink)' : 'var(--text-3)';
-    };
-    taA.addEventListener('input', updA);
-    taB.addEventListener('input', updB);
+    const taA = $('seqA'), taB = $('seqB'), la = $('lenA'), lb = $('lenB');
+    if (taA) {
+      const updA = () => {
+        const n = cleanSeq(taA.value).length;
+        la.textContent = n.toLocaleString() + ' bp';
+        la.style.color = n > 2000 ? 'var(--pink)' : 'var(--text-3)';
+      };
+      taA.addEventListener('input', updA);
+    }
+    if (taB) {
+      const updB = () => {
+        const n = cleanSeq(taB.value).length;
+        lb.textContent = n.toLocaleString() + ' bp';
+        lb.style.color = n > 2000 ? 'var(--pink)' : 'var(--text-3)';
+      };
+      taB.addEventListener('input', updB);
+    }
   }
 
-  // ---------- 文件上传 ----------
   function initFileInput() {
-    $('fileInput').addEventListener('change', (e) => {
+    const fi = $('fileInput');
+    if (!fi) return;
+    fi.addEventListener('change', (e) => {
       const file = e.target.files[0];
       if (!file) return;
       const reader = new FileReader();
@@ -105,7 +372,7 @@
       reader.readAsText(file);
     });
 
-    $('clearSeq').addEventListener('click', () => {
+    $('clearSeq')?.addEventListener('click', () => {
       $('sequenceInput').value = '';
       $('sequenceInput').dispatchEvent(new Event('input'));
       $('analyzeResults').innerHTML = '';
@@ -113,17 +380,16 @@
     });
   }
 
-  // ---------- 示例 ----------
   async function loadExamples() {
     try {
       const res = await fetch('/api/examples');
       const data = await res.json();
       state.examples = data.examples || [];
 
-      // 分析页的示例按钮
       const box = $('examples');
+      if (!box) return;
       box.innerHTML = '';
-      state.examples.forEach((ex, i) => {
+      state.examples.forEach((ex) => {
         const btn = document.createElement('button');
         btn.className = 'example-chip';
         btn.textContent = ex.name;
@@ -140,44 +406,12 @@
     }
   }
 
-  $('loadExample') && $('loadExample').addEventListener('click', () => {
-    if (state.examples.length) {
-      const ex = state.examples[0];
-      $('sequenceInput').value = ex.seq;
-      $('sequenceInput').dispatchEvent(new Event('input'));
-      setStatus('已载入示例：' + ex.name);
-    }
-  });
-
-  $('loadAlignExample') && $('loadAlignExample').addEventListener('click', () => {
-    const a = state.examples.find(x => x.name.includes('示例 A'));
-    const b = state.examples.find(x => x.name.includes('示例 B'));
-    if (a && b) {
-      $('seqA').value = a.seq;
-      $('seqB').value = b.seq;
-      $('seqA').dispatchEvent(new Event('input'));
-      $('seqB').dispatchEvent(new Event('input'));
-      setStatus('已载入比对示例（含 3 处突变）');
-    }
-  });
-
-  // ============================================================
-  // 序列分析
-  // ============================================================
-
   async function doAnalyze() {
     const raw = $('sequenceInput').value;
     const seq = cleanSeq(raw);
-
-    if (!seq) {
-      setStatus('请先输入序列', 'error');
-      return;
-    }
-
+    if (!seq) { setStatus('请先输入序列', 'error'); return; }
     if (seq.length > 50000) {
-      $('analyzeResults').innerHTML = errorBox(
-        `序列长度 ${seq.length.toLocaleString()} bp 超过上限 50,000 bp。请缩短序列。`
-      );
+      $('analyzeResults').innerHTML = errorBox(`序列长度 ${seq.length.toLocaleString()} bp 超过上限 50,000 bp。`);
       setStatus('序列过长', 'error');
       return;
     }
@@ -185,14 +419,10 @@
     const btn = $('analyzeBtn');
     btn.disabled = true;
     setStatus('分析中…', 'busy');
-    $('analyzeResults').innerHTML = '<div class="loading"><div class="spinner"></div>正在分析序列特征…</div>';
+    $('analyzeResults').innerHTML = '<div class="loading-box"><div class="spinner"></div>正在分析序列特征…</div>';
 
     try {
-      const data = await postJSON('/api/analyze', {
-        sequence: raw,
-        type: 'dna',
-      });
-
+      const data = await postJSON('/api/analyze', { sequence: raw, type: 'dna' });
       renderAnalyzeResult(data);
       setStatus(`分析完成 · ${data.elapsed_ms} ms`);
     } catch (e) {
@@ -203,20 +433,10 @@
     }
   }
 
-  function errorBox(msg) {
-    return `<div class="error-box">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-        <circle cx="12" cy="12" r="10"/><path d="M12 8v5M12 16h.01"/>
-      </svg>
-      <div>${esc(msg)}</div>
-    </div>`;
-  }
-
   function renderAnalyzeResult(r) {
     const b = r.basic;
     let html = '';
 
-    // ---- 基础统计 ----
     html += `<div class="card">
       <div class="card-title">基础统计 <span class="badge">${r.elapsed_ms} ms</span></div>
       <div class="stat-grid">
@@ -229,7 +449,6 @@
       </div>
     </div>`;
 
-    // ---- 碱基组成 ----
     html += `<div class="card">
       <div class="card-title">碱基组成</div>
       ${bar('A', b.base_counts.A, b.length, '#4db8ff')}
@@ -239,7 +458,6 @@
       ${b.base_counts.N > 0 ? bar('N', b.base_counts.N, b.length, '#5a6d87') : ''}
     </div>`;
 
-    // ---- GC 曲线 ----
     if (r.gc_profile && r.gc_profile.length) {
       html += `<div class="card">
         <div class="card-title">GC 含量分布</div>
@@ -258,21 +476,16 @@
       </div>`;
     }
 
-    // ---- ORF ----
     if (r.orfs) {
       if (r.orfs.length) {
         html += `<div class="card">
           <div class="card-title">开放阅读框 (ORF) <span class="badge">找到 ${r.orf_total} 个</span></div>
           <table class="data-table">
-            <thead><tr>
-              <th>起点</th><th>终点</th><th>长度</th><th>氨基酸</th><th>框</th><th>序列片段</th>
-            </tr></thead>
+            <thead><tr><th>起点</th><th>终点</th><th>长度</th><th>氨基酸</th><th>框</th><th>序列片段</th></tr></thead>
             <tbody>
               ${r.orfs.slice(0, 10).map(o => `<tr>
-                <td class="hl">${o.start}</td>
-                <td>${o.end}</td>
-                <td class="hl">${o.length_nt} bp</td>
-                <td>${o.length_aa} aa</td>
+                <td class="hl">${o.start}</td><td>${o.end}</td>
+                <td class="hl">${o.length_nt} bp</td><td>${o.length_aa} aa</td>
                 <td>${o.frame > 0 ? '+' : ''}${o.frame}</td>
                 <td>${esc(o.sequence || '')}</td>
               </tr>`).join('')}
@@ -288,23 +501,20 @@
       }
     }
 
-    // ---- 密码子偏好 ----
     if (r.codon && r.codon.total_codons > 0) {
       const top = r.codon.usage.filter(u => u.count > 0).slice(0, 12);
       html += `<div class="card">
         <div class="card-title">密码子使用偏好 <span class="badge">${r.codon.total_codons} 个密码子</span></div>
         <div class="stat-grid" style="margin-bottom:16px">
           <div class="stat-box"><div class="k">GC3s</div><div class="v">${r.codon.gc3s}<span class="unit">%</span></div></div>
-          <div class="stat-box"><div class="k">第三位为 G/C 的比例</div><div class="v small">${r.codon.gc3s > 50 ? '偏好 GC' : '偏好 AT'}</div></div>
+          <div class="stat-box"><div class="k">第三位偏好</div><div class="v small">${r.codon.gc3s > 50 ? '偏好 G/C' : '偏好 A/T'}</div></div>
         </div>
         <table class="data-table">
           <thead><tr><th>密码子</th><th>氨基酸</th><th>次数</th><th>频率</th><th>RSCU</th></tr></thead>
           <tbody>
             ${top.map(u => `<tr>
-              <td class="hl">${u.codon}</td>
-              <td>${esc(u.aa_cn)}</td>
-              <td>${u.count}</td>
-              <td>${u.freq}%</td>
+              <td class="hl">${u.codon}</td><td>${esc(u.aa_cn)}</td>
+              <td>${u.count}</td><td>${u.freq}%</td>
               <td class="${u.rscu > 1.5 ? 'hl' : ''}">${u.rscu}</td>
             </tr>`).join('')}
           </tbody>
@@ -312,7 +522,6 @@
       </div>`;
     }
 
-    // ---- 酶切位点 ----
     if (r.restriction && r.restriction.length) {
       html += `<div class="card">
         <div class="card-title">限制性酶切位点 <span class="badge">${r.restriction.length} 种酶</span></div>
@@ -320,18 +529,11 @@
           <thead><tr><th>酶</th><th>识别序列</th><th>位点数</th><th>位置（前 10 个）</th></tr></thead>
           <tbody>
             ${r.restriction.slice(0, 15).map(e => `<tr>
-              <td class="hl">${e.enzyme}</td>
-              <td>${e.site}</td>
-              <td>${e.count}</td>
+              <td class="hl">${e.enzyme}</td><td>${e.site}</td><td>${e.count}</td>
               <td>${e.positions.slice(0, 10).map(p => p.pos).join(', ')}${e.count > 10 ? ' …' : ''}</td>
             </tr>`).join('')}
           </tbody>
         </table>
-      </div>`;
-    } else {
-      html += `<div class="card">
-        <div class="card-title">限制性酶切位点</div>
-        <div class="hint">未检测到 18 种常用限制性内切酶的识别位点</div>
       </div>`;
     }
 
@@ -351,21 +553,11 @@
   // ============================================================
 
   async function doAlign() {
-    const rawA = $('seqA').value;
-    const rawB = $('seqB').value;
-    const a = cleanSeq(rawA);
-    const b = cleanSeq(rawB);
-
-    if (!a || !b) {
-      setStatus('请提供两条序列', 'error');
-      return;
-    }
-
+    const rawA = $('seqA').value, rawB = $('seqB').value;
+    const a = cleanSeq(rawA), b = cleanSeq(rawB);
+    if (!a || !b) { setStatus('请提供两条序列', 'error'); return; }
     if (a.length > 2000 || b.length > 2000) {
-      $('alignResults').innerHTML = errorBox(
-        `比对序列长度上限 2,000 bp（当前 ${a.length} 和 ${b.length}）。` +
-        `如需比较长序列相似度，请使用「序列分析」或联系开发者。`
-      );
+      $('alignResults').innerHTML = errorBox(`比对序列长度上限 2,000 bp（当前 ${a.length} 和 ${b.length}）。`);
       setStatus('序列过长', 'error');
       return;
     }
@@ -373,15 +565,12 @@
     const btn = $('alignBtn');
     btn.disabled = true;
     setStatus('比对中…', 'busy');
-    $('alignResults').innerHTML = '<div class="loading"><div class="spinner"></div>正在执行序列比对…</div>';
+    $('alignResults').innerHTML = '<div class="loading-box"><div class="spinner"></div>正在执行序列比对…</div>';
 
     try {
       const data = await postJSON('/api/align', {
-        seq1: rawA,
-        seq2: rawB,
-        method: $('alignMethod').value,
+        seq1: rawA, seq2: rawB, method: $('alignMethod').value,
       });
-
       renderAlignResult(data);
       setStatus(`比对完成 · ${data.elapsed_ms} ms`);
     } catch (e) {
@@ -395,19 +584,16 @@
   function renderAlignResult(r) {
     let html = '';
 
-    // 跳过的比对
     if (r.skipped) {
       html += `<div class="card">
         <div class="card-title">比对结果</div>
         <div class="hint">${esc(r.reason || '序列间无显著相似性，已跳过精细比对')}</div>
       </div>`;
-      // 仍然展示快速统计
       if (r.quick) html += renderQuickStats(r.quick);
       $('alignResults').innerHTML = html;
       return;
     }
 
-    // ---- 主结果 ----
     html += `<div class="card">
       <div class="card-title">${esc(r.algorithm)} <span class="badge">${r.elapsed_ms} ms</span></div>
       <div class="stat-grid">
@@ -418,13 +604,10 @@
         <div class="stat-box"><div class="k">匹配</div><div class="v">${r.matches}</div></div>
         <div class="stat-box"><div class="k">错配 / 空位</div><div class="v small">${r.mismatches} / ${r.gaps}</div></div>
       </div>
-      ${r.complexity ? `<div class="hint" style="margin-top:14px">
-        <strong>复杂度</strong>：时间 ${esc(r.complexity.time)}；空间 ${esc(r.complexity.space)}
-      </div>` : ''}
+      ${r.complexity ? `<div class="hint" style="margin-top:14px"><strong>复杂度</strong>：时间 ${esc(r.complexity.time)}；空间 ${esc(r.complexity.space)}</div>` : ''}
       ${r.selection ? `<div class="hint">${esc(r.selection)}</div>` : ''}
     </div>`;
 
-    // ---- 对齐可视化 ----
     if (r.aligned_seq1 && r.aligned_seq2) {
       html += `<div class="card">
         <div class="card-title">比对可视化 <span class="badge">前 300 bp</span></div>
@@ -438,7 +621,6 @@
       </div>`;
     }
 
-    // ---- 快速统计 ----
     if (r.quick) html += renderQuickStats(r.quick);
 
     $('alignResults').innerHTML = html;
@@ -455,20 +637,11 @@
       const s1 = a1.slice(start, end);
       const s2 = a2.slice(start, end);
 
-      // 匹配线
-      let mid = '';
       let midHtml = '';
       for (let i = 0; i < s1.length; i++) {
-        if (s1[i] === '-' || s2[i] === '-') {
-          mid += ' ';
-          midHtml += '<span class="align-mid"> </span>';
-        } else if (s1[i] === s2[i]) {
-          mid += '|';
-          midHtml += '<span class="same">|</span>';
-        } else {
-          mid += '.';
-          midHtml += '<span class="align-mid">.</span>';
-        }
+        if (s1[i] === '-' || s2[i] === '-') midHtml += '<span class="align-mid"> </span>';
+        else if (s1[i] === s2[i]) midHtml += '<span class="same">|</span>';
+        else midHtml += '<span class="align-mid">.</span>';
       }
 
       const colorize = (s) => {
@@ -483,18 +656,9 @@
         return h;
       };
 
-      out += `<div class="align-line">
-        <span class="pos">${(start + 1)}</span>
-        <span class="seq">${colorize(s1)}</span>
-      </div>`;
-      out += `<div class="align-line">
-        <span class="pos"></span>
-        <span class="seq">${midHtml}</span>
-      </div>`;
-      out += `<div class="align-line">
-        <span class="pos"></span>
-        <span class="seq">${colorize(s2)}</span>
-      </div>`;
+      out += `<div class="align-line"><span class="pos">${start + 1}</span><span class="seq">${colorize(s1)}</span></div>`;
+      out += `<div class="align-line"><span class="pos"></span><span class="seq">${midHtml}</span></div>`;
+      out += `<div class="align-line"><span class="pos"></span><span class="seq">${colorize(s2)}</span></div>`;
       out += '<div style="height:8px"></div>';
     }
 
@@ -537,27 +701,42 @@
     initCounter();
     initFileInput();
     loadExamples();
+    loadDiseases();
 
-    $('analyzeBtn').addEventListener('click', doAnalyze);
-    $('alignBtn').addEventListener('click', doAlign);
+    $('analyzeBtn')?.addEventListener('click', doAnalyze);
+    $('alignBtn')?.addEventListener('click', doAlign);
 
-    // Ctrl/Cmd + Enter 快速提交
-    document.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-        const activePanel = document.querySelector('.panel.active');
-        if (!activePanel) return;
-        if (activePanel.id === 'panel-analyze') doAnalyze();
-        if (activePanel.id === 'panel-align') doAlign();
+    $('loadExample')?.addEventListener('click', () => {
+      if (state.examples.length) {
+        const ex = state.examples[0];
+        $('sequenceInput').value = ex.seq;
+        $('sequenceInput').dispatchEvent(new Event('input'));
+        setStatus('已载入示例：' + ex.name);
       }
     });
 
-    // 健康检查
-    fetch('/api/health')
-      .then(r => r.json())
-      .then(d => {
-        setStatus('就绪 · 内存可用 ' + (d.memory_available_mb > 0 ? d.memory_available_mb + ' MB' : '—'));
-      })
-      .catch(() => setStatus('就绪'));
+    $('loadAlignExample')?.addEventListener('click', () => {
+      const a = state.examples.find(x => x.name.includes('示例 A'));
+      const b = state.examples.find(x => x.name.includes('示例 B'));
+      if (a && b) {
+        $('seqA').value = a.seq;
+        $('seqB').value = b.seq;
+        $('seqA').dispatchEvent(new Event('input'));
+        $('seqB').dispatchEvent(new Event('input'));
+        setStatus('已载入比对示例（含 3 处突变）');
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        if (state.currentPanel === 'analyze') doAnalyze();
+        if (state.currentPanel === 'align') doAlign();
+      }
+    });
+
+    fetch('/api/health').then(r => r.json()).then(d => {
+      setStatus('就绪 · 内存可用 ' + (d.memory_available_mb > 0 ? d.memory_available_mb + ' MB' : '—'));
+    }).catch(() => setStatus('就绪'));
   }
 
   if (document.readyState === 'loading') {

@@ -1019,3 +1019,566 @@ textarea::placeholder {
 #alignResults * {
   opacity: 1;
 }
+
+
+/* ============================================================
+   BioScope 疾病探索页样式
+   面向普通用户：降低技术感，提高可读性
+   ============================================================ */
+
+/* ---------- Hero ---------- */
+.hero {
+  text-align: center;
+  padding: 44px 20px 36px;
+  margin-bottom: 12px;
+}
+
+.hero h1 {
+  font-size: 2.6rem;
+  font-weight: 800;
+  letter-spacing: -1px;
+  line-height: 1.2;
+  margin-bottom: 20px;
+  background: linear-gradient(100deg, #e8f0fb 10%, var(--accent) 70%, #4db8ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.hero-sub {
+  font-size: 15.5px;
+  line-height: 2;
+  color: var(--text-2);
+  max-width: 720px;
+  margin: 0 auto 26px;
+}
+
+.hero-badges {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.hb {
+  font-size: 12px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(62, 232, 196, 0.08);
+  border: 1px solid rgba(62, 232, 196, 0.3);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+/* ---------- 疾病卡片墙 ---------- */
+.disease-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+  margin: 28px 0 40px;
+}
+
+.disease-card {
+  position: relative;
+  padding: 22px 22px 20px;
+  background: linear-gradient(155deg, rgba(18, 30, 52, 0.94), rgba(11, 18, 34, 0.88));
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  cursor: pointer;
+  transition: all 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+  text-align: left;
+  font-family: inherit;
+  color: inherit;
+  width: 100%;
+}
+
+.disease-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: linear-gradient(180deg, var(--accent), var(--blue));
+  opacity: 0.55;
+  transition: opacity 0.26s ease;
+}
+
+.disease-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(62, 232, 196, 0.45);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(62, 232, 196, 0.12);
+}
+
+.disease-card:hover::before {
+  opacity: 1;
+}
+
+.disease-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 12px 40px rgba(62, 232, 196, 0.2);
+}
+
+.disease-card.active::before {
+  opacity: 1;
+}
+
+.dc-name {
+  font-size: 17px;
+  font-weight: 700;
+  color: #eaf3ff;
+  margin-bottom: 6px;
+  letter-spacing: 0.2px;
+}
+
+.dc-alias {
+  font-size: 11.5px;
+  color: var(--text-3);
+  margin-bottom: 14px;
+  font-family: var(--mono);
+}
+
+.dc-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  margin-bottom: 8px;
+}
+
+.dc-gene {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: var(--blue);
+  font-size: 13px;
+  padding: 2px 8px;
+  background: rgba(77, 184, 255, 0.12);
+  border-radius: 5px;
+}
+
+.dc-inherit {
+  font-size: 11.5px;
+  color: var(--amber);
+  padding: 2px 8px;
+  background: rgba(255, 200, 87, 0.1);
+  border-radius: 5px;
+}
+
+.dc-tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.dc-tag {
+  font-size: 10.5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-3);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.dc-arrow {
+  position: absolute;
+  right: 18px;
+  top: 22px;
+  color: var(--text-3);
+  font-size: 16px;
+  transition: all 0.26s ease;
+}
+
+.disease-card:hover .dc-arrow {
+  color: var(--accent);
+  transform: translateX(3px);
+}
+
+/* ---------- 疾病详情 ---------- */
+.detail-hero {
+  background: linear-gradient(150deg, rgba(20, 34, 58, 0.96), rgba(12, 20, 38, 0.94));
+  border: 1px solid rgba(62, 232, 196, 0.28);
+  border-radius: 20px;
+  padding: 32px 34px;
+  margin-bottom: 20px;
+  position: relative;
+  overflow: hidden;
+}
+
+.detail-hero::after {
+  content: '';
+  position: absolute;
+  right: -60px;
+  top: -60px;
+  width: 260px;
+  height: 260px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(62, 232, 196, 0.14), transparent 68%);
+  pointer-events: none;
+}
+
+.dh-top {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.dh-title {
+  font-size: 2rem;
+  font-weight: 800;
+  color: #eaf3ff;
+  letter-spacing: -0.5px;
+}
+
+.dh-alias {
+  font-size: 13px;
+  color: var(--text-3);
+  font-family: var(--mono);
+}
+
+.dh-gene-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid rgba(78, 112, 158, 0.2);
+}
+
+.dh-gene-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: rgba(77, 184, 255, 0.14);
+  border: 1px solid rgba(77, 184, 255, 0.4);
+  border-radius: 999px;
+  color: #7cc9ff;
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.dh-gene-full {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.dh-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+}
+
+.dh-fact {
+  padding: 14px 16px;
+  background: rgba(6, 11, 22, 0.72);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.dh-fact-k {
+  font-size: 10.5px;
+  color: var(--text-3);
+  letter-spacing: 1px;
+  margin-bottom: 7px;
+  text-transform: uppercase;
+}
+
+.dh-fact-v {
+  font-size: 13.5px;
+  color: #d8e6f5;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+/* ---------- 通俗解读 ---------- */
+.plain-section {
+  background: linear-gradient(155deg, rgba(18, 30, 52, 0.94), rgba(11, 18, 34, 0.9));
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 30px 34px;
+  margin-bottom: 20px;
+}
+
+.ps-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  letter-spacing: 2px;
+  color: var(--accent);
+  font-weight: 600;
+  margin-bottom: 18px;
+  text-transform: uppercase;
+}
+
+.ps-label::before {
+  content: '';
+  width: 16px;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 2px;
+}
+
+.plain-text {
+  font-size: 15px;
+  line-height: 2.05;
+  color: #cfdcec;
+  white-space: pre-line;
+}
+
+.plain-text strong {
+  color: #fff;
+  font-weight: 700;
+}
+
+/* ---------- 洞察卡片 ---------- */
+.insight-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.insight-item {
+  padding: 20px 22px;
+  background: rgba(10, 17, 32, 0.8);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  border-left: 3px solid var(--accent);
+}
+
+.insight-item .ii-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #eaf3ff;
+  margin-bottom: 9px;
+}
+
+.insight-item .ii-text {
+  font-size: 13px;
+  line-height: 1.85;
+  color: var(--text-2);
+}
+
+.insight-item.gc { border-left-color: var(--amber); }
+.insight-item.protein { border-left-color: var(--blue); }
+.insight-item.mutation { border-left-color: var(--pink); }
+.insight-item.inherit { border-left-color: var(--violet); }
+
+/* ---------- 技术细节折叠 ---------- */
+.tech-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 14px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px dashed rgba(78, 112, 158, 0.4);
+  border-radius: 12px;
+  color: var(--text-3);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.22s ease;
+  margin-bottom: 0;
+}
+
+.tech-toggle:hover {
+  color: var(--accent);
+  border-color: rgba(62, 232, 196, 0.4);
+  background: rgba(62, 232, 196, 0.05);
+}
+
+.tech-toggle svg {
+  transition: transform 0.25s ease;
+}
+
+.tech-toggle.open svg {
+  transform: rotate(180deg);
+}
+
+.tech-content {
+  display: none;
+  margin-top: 16px;
+}
+
+.tech-content.open {
+  display: block;
+  animation: slideUpOnly 0.3s ease-out;
+}
+
+/* ---------- 序列展示 ---------- */
+.seq-viewer {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.9;
+  letter-spacing: 1px;
+  padding: 18px;
+  background: rgba(4, 8, 16, 0.9);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: #9fb4cd;
+  word-break: break-all;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.seq-viewer .nt-g { color: #ffc857; font-weight: 700; }
+.seq-viewer .nt-c { color: #3ee8c4; font-weight: 700; }
+.seq-viewer .nt-a { color: #4db8ff; }
+.seq-viewer .nt-t { color: #ff5c8a; }
+
+.seq-meta {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--text-3);
+  margin-bottom: 12px;
+}
+
+.seq-meta a {
+  color: var(--blue);
+  text-decoration: none;
+}
+
+.seq-meta a:hover {
+  text-decoration: underline;
+}
+
+/* ---------- 来源徽标 ---------- */
+.source-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(77, 184, 255, 0.1);
+  border: 1px solid rgba(77, 184, 255, 0.28);
+  color: #7cc9ff;
+  font-family: var(--mono);
+}
+
+.source-badge.live {
+  background: rgba(62, 232, 196, 0.1);
+  border-color: rgba(62, 232, 196, 0.3);
+  color: var(--accent);
+}
+
+/* ---------- 加载框 ---------- */
+.loading-box {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 60px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+/* ---------- 移动端 ---------- */
+@media (max-width: 900px) {
+  .hero {
+    padding: 28px 8px 24px;
+  }
+
+  .hero h1 {
+    font-size: 1.7rem;
+    margin-bottom: 16px;
+  }
+
+  .hero-sub {
+    font-size: 13.5px;
+    line-height: 1.9;
+  }
+
+  .hero-badges {
+    gap: 7px;
+  }
+
+  .hb {
+    font-size: 10.5px;
+    padding: 5px 12px;
+  }
+
+  .disease-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin: 20px 0 28px;
+  }
+
+  .disease-card {
+    padding: 18px 18px 16px;
+  }
+
+  .dc-name {
+    font-size: 15.5px;
+  }
+
+  .detail-hero {
+    padding: 22px 20px;
+    border-radius: 16px;
+  }
+
+  .dh-title {
+    font-size: 1.45rem;
+  }
+
+  .dh-facts {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .dh-fact {
+    padding: 11px 12px;
+  }
+
+  .dh-fact-v {
+    font-size: 12.5px;
+  }
+
+  .plain-section {
+    padding: 20px 18px;
+    border-radius: 16px;
+  }
+
+  .plain-text {
+    font-size: 14px;
+    line-height: 1.95;
+  }
+
+  .insight-list {
+    grid-template-columns: 1fr;
+  }
+
+  .insight-item {
+    padding: 16px 18px;
+  }
+
+  .tech-toggle {
+    padding: 12px;
+    font-size: 12.5px;
+  }
+
+  .seq-viewer {
+    font-size: 11px;
+    padding: 14px;
+    max-height: 190px;
+  }
+}
+
+@media (max-width: 520px) {
+  .dh-facts {
+    grid-template-columns: 1fr;
+  }
+}

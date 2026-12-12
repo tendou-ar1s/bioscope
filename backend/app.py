@@ -25,6 +25,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 import bio_core
 import align
 import align_engine
+import diseases
+import ncbi_client
 
 FRONTEND_DIR = Path(__file__).parent.parent / 'frontend'
 
@@ -251,6 +253,206 @@ def api_quick():
 
     except Exception as e:
         return jsonify({'ok': False, 'error': f'评估失败: {str(e)}'}), 500
+
+
+# ============================================================
+# API: 疾病探索（面向普通人，无需知道 DNA 序列）
+# ============================================================
+
+@app.route('/api/diseases')
+def api_diseases():
+    """返回疾病列表（用于首页展示）"""
+    return jsonify({
+        'ok': True,
+        'diseases': diseases.get_disease_list(),
+    })
+
+
+@app.route('/api/disease/<disease_id>', methods=['GET'])
+def api_disease(disease_id):
+    """
+    疾病详情：自动从 NCBI 拉取真实基因序列并分析
+
+    这是「普通人入口」的核心：用户只需点疾病名，
+    系统自动去 NCBI 取序列、跑分析，再用白话解读。
+    """
+    t0 = time.perf_counter()
+
+    info = diseases.get_disease(disease_id)
+    if not info:
+        return jsonify({'ok': False, 'error': '未找到该疾病'}), 404
+
+    # ---- 拉取真实序列 ----
+    seq_result = ncbi_client.fetch_sequence(info['ncbi_id'])
+
+    response = {
+        'ok': True,
+        'disease': info,
+        'sequence_source': {
+            'database': 'NCBI RefSeq',
+            'accession': info['ncbi_id'],
+            'url': f"https://www.ncbi.nlm.nih.gov/nuccore/{info['ncbi_id']}",
+            'fetched': seq_result.get('ok', False),
+            'cached': seq_result.get('cached', False),
+        },
+    }
+
+    if not seq_result.get('ok'):
+        # 拉取失败也要返回科普内容，只是没有分析数据
+        response['sequence_error'] = seq_result.get('error', '无法获取序列')
+        response['elapsed_ms'] = round((time.perf_counter() - t0) * 1000, 1)
+        return jsonify(response)
+
+    seq = seq_result['sequence']
+    response['sequence_source']['header'] = seq_result['header']
+    response['sequence_length'] = len(seq)
+    # 前 400bp 用于前端可视化展示
+    response['sequence_preview'] = seq[:400]
+
+    # ---- 执行分析（取前 20000bp，防止超长）----
+    work_seq = seq[:20000]
+
+    basic = bio_core.basic_stats(work_seq)
+    response['basic'] = basic
+
+    # ORF
+    orfs = bio_core.find_orfs(work_seq, min_length=30)
+    response['orfs'] = orfs[:5]
+    response['orf_total'] = len(orfs)
+
+    # 找出最长 ORF 翻译出的蛋白，判断是否合理
+    if orfs:
+        longest = orfs[0]
+        response['longest_orf'] = {
+            'length_nt': longest['length_nt'],
+            'length_aa': longest['length_aa'],
+            'protein_preview': longest.get('protein', '')[:60],
+        }
+    elif len(work_seq) >= 60:
+        # 兜底：直接翻译前段
+        prot = bio_core.translate(work_seq)
+        aa_len = len(prot.replace('*', ''))
+        response['longest_orf'] = {
+            'length_nt': len(work_seq),
+            'length_aa': aa_len,
+            'protein_preview': prot[:60],
+            'note': '直接翻译（未找到标准 ORF）',
+        }
+
+    # 密码子偏好
+    response['codon'] = bio_core.codon_usage(work_seq[:10000])
+
+    # 酶切位点
+    response['restriction'] = bio_core.find_restriction_sites(work_seq)[:8]
+
+    # GC 曲线
+    if len(work_seq) >= 100:
+        response['gc_profile'] = bio_core.gc_profile(
+            work_seq, window=max(20, len(work_seq) // 60)
+        )
+
+    # ---- 生成白话解读 ----
+    response['insights'] = make_plain_insights(info, basic, response)
+
+    response['elapsed_ms'] = round((time.perf_counter() - t0) * 1000, 1)
+    return jsonify(response)
+
+
+def make_plain_insights(info, basic, data):
+    """
+    把技术指标翻译成普通人能看懂的话
+
+    原则：不出现「ORF」「RSCU」「GC-skew」这类术语，
+    每个结论都带一句人话解释。
+    """
+    insights = []
+
+    gc = basic.get('gc_content', 0)
+    length = basic.get('length', 0)
+
+    # 1. 序列长度
+    if length:
+        if length < 500:
+            desc = f'这段基因只有 {length} 个"字母"，属于很小的基因。'
+        elif length < 3000:
+            desc = f'这段基因有 {length} 个"字母"，在人类基因里属于中等偏小。'
+        else:
+            desc = f'这段基因有 {length:,} 个"字母"，是一个相当大的基因。'
+        insights.append({
+            'icon': 'length',
+            'title': '基因有多大',
+            'text': desc + '（对比参考：一个典型人类基因平均约 2-3 万个"字母"）',
+        })
+
+    # 2. GC 含量
+    if gc:
+        gc_round = round(gc)   # 用整数表述更自然
+        if gc > 60:
+            level = '偏高'
+            why = 'G 和 C 之间有三个氢键，比 A 和 T 的两个更「牢」，因此这类区域通常更稳定。'
+        elif gc < 40:
+            level = '偏低'
+            why = 'G 和 C 少、A 和 T 多，这类区域相对容易解链，常见于调控区域。'
+        else:
+            level = '适中'
+            why = '这是人类基因组的常见范围，说明这段序列没有特别异常的组成偏好。'
+        insights.append({
+            'icon': 'gc',
+            'title': f'GC 含量 {gc_round}%（{level}）',
+            'text': f'在 100 个「字母」里，约有 {gc_round} 个是 G 或 C。{why}',
+        })
+
+    # 3. ORF / 蛋白质
+    lorf = data.get('longest_orf')
+    if lorf and lorf.get('length_aa'):
+        aa = lorf['length_aa']
+        insights.append({
+            'icon': 'protein',
+            'title': f'能造出约 {aa} 个氨基酸的蛋白质',
+            'text': (
+                f'基因的功能是"配方"，每 3 个字母对应 1 个氨基酸。'
+                f'这段序列最长能连续读出 {aa} 个氨基酸，'
+                f'说明它是一个能编码完整蛋白质的功能基因。'
+            ),
+        })
+
+    # 4. 突变与疾病的关系（用疾病自身数据）
+    tech = info.get('technical', {})
+    if tech.get('aa_change'):
+        mutation = tech.get('codon_change', '')
+        aa_change = tech.get('aa_change', '')
+        insights.append({
+            'icon': 'mutation',
+            'title': '致病的关键改动',
+            'text': (
+                f'这个基因出问题时，改动是：{aa_change}。'
+                + (f'在 DNA 层面上是 {mutation}。' if mutation else '')
+                + '注意，往往只是"一个字母"的差别，就足以让整个蛋白质功能失常。'
+            ),
+        })
+
+    # 5. 遗传方式
+    inheritance = info.get('inheritance', '')
+    if inheritance:
+        if '隐性' in inheritance:
+            explain = (
+                '隐性遗传意味着：只带一份问题基因（来自父母一方）通常不发病，'
+                '只是"携带者"；必须两份都出问题（父母双方各给一份）才会患病。'
+            )
+        elif '显性' in inheritance:
+            explain = (
+                '显性遗传意味着：只要有一份问题基因就会发病，'
+                '因此患者子女有 50% 的概率被遗传。'
+            )
+        else:
+            explain = ''
+        insights.append({
+            'icon': 'inherit',
+            'title': inheritance,
+            'text': explain,
+        })
+
+    return insights
 
 
 # ============================================================
