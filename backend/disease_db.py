@@ -15,6 +15,8 @@ import re
 from pathlib import Path
 from typing import Dict, List, Optional
 
+import synonyms
+
 DATA_FILE = Path(__file__).parent / 'data' / 'disease_db.json'
 
 _db = None
@@ -122,13 +124,42 @@ def search(query: str, limit: int = 30) -> List[Dict]:
       8. 基因名匹配
       9. OMIM ID 匹配
       10. 拼音首字母
+      11. 同义词扩展匹配
+
+    同义词：把「肌肉萎缩」展开成「肌萎缩」「肌营养不良」等再搜
     """
     if not query or not query.strip():
         return _featured(limit)
 
+    db = load_db()
+
+    # 展开同义词
+    terms = synonyms.expand(query) if synonyms else [query]
+
+    # 第一个词（原查询）权重最高
+    best = {}
+
+    for idx, term in enumerate(terms):
+        # 同义词降权：越靠后的同义词权重越低
+        penalty = idx * 120
+
+        results = _search_one(term, db)
+
+        for score, r in results:
+            adjusted = score - penalty
+            omim = r['omim']
+            if omim not in best or best[omim][0] < adjusted:
+                best[omim] = (adjusted, r)
+
+    ordered = sorted(best.values(), key=lambda x: (-x[0], len(x[1]['name'])))
+
+    return [r for _, r in ordered[:limit]]
+
+
+def _search_one(query: str, db) -> List[tuple]:
+    """单一查询词的搜索（返回 (score, record) 列表）"""
     q = query.strip().lower()
     q_upper = q.upper()
-    db = load_db()
 
     scored = []
 
@@ -183,17 +214,13 @@ def search(query: str, limit: int = 30) -> List[Dict]:
                 score = 250
 
         if score > 0:
-            # 精选疾病加权
             if r.get('featured'):
                 score += 50
-            # 有中文名加权
             if r.get('has_zh'):
                 score += 30
             scored.append((score, r))
 
-    scored.sort(key=lambda x: (-x[0], len(x[1]['name'])))
-
-    return [r for _, r in scored[:limit]]
+    return scored
 
 
 def _featured(limit: int) -> List[Dict]:

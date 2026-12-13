@@ -303,7 +303,14 @@
     } else {
       compareHtml = `
         <div class="no-base-note">
-          该病暂无可靠的人群发病率数据，因此只给出<strong>遗传概率</strong>而非绝对风险。
+          <div class="nbn-title">该病属于罕见病，暂无公开的人群发病率数据</div>
+          <div class="nbn-text">
+            上面显示的是<strong>遗传概率</strong>——即「如果家族中有人患病，你会遗传到该突变的可能性」。
+            这不是绝对患病风险。
+          </div>
+          <div class="nbn-text">
+            罕见病指患病率低于 1/2000 的疾病，全球多为个案报告，难以统计确切的人群基线。
+          </div>
         </div>`;
     }
 

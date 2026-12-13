@@ -537,16 +537,31 @@ body {
 .cb-fill.you.slightly_elevated { background: linear-gradient(90deg, #3a8fd4, var(--blue)); color: #021420; }
 .cb-fill.base { background: rgba(148, 168, 194, 0.4); color: var(--text); }
 
+/* ---------- 无基线说明 ---------- */
 .no-base-note {
   margin: 20px 0;
-  padding: 13px 16px;
-  background: rgba(77, 184, 255, 0.08);
-  border: 1px solid rgba(77, 184, 255, 0.28);
-  border-radius: 10px;
-  font-size: 12.5px;
-  color: #8ec9f5;
+  padding: 15px 17px;
+  background: rgba(77, 184, 255, 0.07);
+  border: 1px solid rgba(77, 184, 255, 0.26);
+  border-radius: 11px;
   line-height: 1.75;
 }
+
+.nbn-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #8ec9f5;
+  margin-bottom: 8px;
+}
+
+.nbn-text {
+  font-size: 12.5px;
+  color: #7aa8cc;
+  margin-bottom: 6px;
+}
+
+.nbn-text:last-child { margin-bottom: 0; }
+.nbn-text strong { color: #a8d8f7; }
 
 /* 解释与建议 */
 .block { margin-top: 22px; }

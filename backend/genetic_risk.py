@@ -20,6 +20,8 @@ BioScope 遗传风险计算引擎
 
 from typing import Dict, List, Optional
 
+import baseline_data
+
 # ============================================================
 # 疾病风险模型库
 # ============================================================
@@ -45,6 +47,7 @@ DISEASES = [
     # ---------------- 显性遗传 ----------------
     {
         'id': 'brca-breast',
+        'omim': '604370',
         'name': '遗传性乳腺癌',
         'gene': 'BRCA1 / BRCA2',
         'inherit': 'AD',          # 常染色体显性
@@ -63,6 +66,7 @@ DISEASES = [
     },
     {
         'id': 'familial-hypercholesterolemia',
+        'omim': '143890',
         'name': '家族性高胆固醇血症',
         'gene': 'LDLR',
         'inherit': 'AD',
@@ -81,6 +85,7 @@ DISEASES = [
     },
     {
         'id': 'huntington',
+        'omim': '143100',
         'name': '亨廷顿舞蹈病',
         'gene': 'HTT',
         'inherit': 'AD',
@@ -99,6 +104,7 @@ DISEASES = [
     },
     {
         'id': 'achondroplasia',
+        'omim': '100800',
         'name': '软骨发育不全',
         'gene': 'FGFR3',
         'inherit': 'AD',
@@ -117,6 +123,7 @@ DISEASES = [
     },
     {
         'id': 'alzheimer-fad',
+        'omim': '104300',
         'name': '早发家族性阿尔茨海默病',
         'gene': 'APP / PSEN1 / PSEN2',
         'inherit': 'AD',
@@ -137,6 +144,7 @@ DISEASES = [
     # ---------------- 隐性遗传 ----------------
     {
         'id': 'sickle-cell',
+        'omim': '603903',
         'name': '镰状细胞贫血',
         'gene': 'HBB',
         'inherit': 'AR',
@@ -155,6 +163,7 @@ DISEASES = [
     },
     {
         'id': 'pku',
+        'omim': '261600',
         'name': '苯丙酮尿症',
         'gene': 'PAH',
         'inherit': 'AR',
@@ -173,6 +182,7 @@ DISEASES = [
     },
     {
         'id': 'thalassemia',
+        'omim': '603902',
         'name': '地中海贫血',
         'gene': 'HBB（β 型）',
         'inherit': 'AR',
@@ -191,6 +201,7 @@ DISEASES = [
     },
     {
         'id': 'cystic-fibrosis',
+        'omim': '219700',
         'name': '囊性纤维化',
         'gene': 'CFTR',
         'inherit': 'AR',
@@ -211,6 +222,7 @@ DISEASES = [
     # ---------------- X 连锁隐性 ----------------
     {
         'id': 'hemophilia-a',
+        'omim': '306700',
         'name': '甲型血友病',
         'gene': 'F8',
         'inherit': 'XR',
@@ -230,6 +242,11 @@ DISEASES = [
 ]
 
 DISEASE_MAP = {d['id']: d for d in DISEASES}
+
+# OMIM 索引：用于数据库疾病与基线数据的精确匹配
+BASELINE_BY_OMIM = {
+    d['omim']: d for d in DISEASES if d.get('omim')
+}
 
 
 # ============================================================
@@ -616,46 +633,236 @@ def calculate_disease_risk(disease: Dict, family: Dict[str, str]) -> Dict:
     """
     通用疾病风险计算（适用于数据库里任意疾病）
 
-    与 calculate_risk 的区别：
-    - calculate_risk 用硬编码的 DISEASES（有发病率基线）
-    - 本函数用数据库条目，多数没有基线数据
+    匹配优先级：
+      1. OMIM ID 精确匹配（最可靠）
+      2. 中文名精确匹配
+      3. 都没有 → 无基线，只算遗传概率
 
-    风险模型：
-      有基线数据 → 完整计算（携带概率 × 外显率，并对比人群）
-      无基线数据 → 只算遗传概率（如「父母患病 → 50% 遗传概率」）
+    注意：不能用基因名匹配！HBB 同时对应镰状细胞贫血和地中海贫血，
+    用基因匹配会导致张冠李戴。
     """
     inherit = disease.get('inherit', 'AD')
     name = disease.get('name', '')
     genes = disease.get('genes', [])
     primary = disease.get('primary_gene') or (genes[0] if genes else '')
+    omim = str(disease.get('omim', ''))
 
-    # 检查是否有核实过的基线数据
-    hardcoded = None
-    for d in DISEASES:
-        if d['gene'].split(' / ')[0] == primary or d['name'] == name:
-            hardcoded = d
-            break
+    # ---- 基线匹配 ----
+    baseline = None
 
-    if hardcoded:
-        # 有基线：用完整模型
-        r = calculate_risk(hardcoded['id'], family)
+    # 优先：按疾病名称匹配（覆盖同病不同亚型，如「成骨不全」有十几个 OMIM 编号）
+    bl = baseline_data.get_baseline_by_name(name)
+    if bl and bl.get('base_risk', 0) > 0:
+        baseline = _build_baseline_entry(disease, bl, omim)
+    else:
+        # 其次：按 OMIM ID 匹配
+        bl = baseline_data.get_baseline(omim)
+        if bl and bl.get('base_risk', 0) > 0:
+            baseline = _build_baseline_entry(disease, bl, omim)
+        else:
+            # 最后：旧的 DISEASES（含完整建议文案）
+            entry = BASELINE_BY_OMIM.get(omim)
+            if not entry:
+                for d in DISEASES:
+                    if d.get('name') == name:
+                        entry = d
+                        break
+            if entry:
+                baseline = entry
+
+    if baseline:
+        r = _calc_with_baseline(disease, baseline, family)
         if r.get('ok'):
-            r['disease'] = {
-                'id': disease['id'],
-                'omim': disease['omim'],
-                'name': name,
-                'gene': primary,
-                'genes': genes,
-                'inherit': inherit,
-                'inherit_cn': disease.get('inherit_cn', ''),
-                'unit': hardcoded['unit'],
-                'advice': hardcoded['advice'],
-                'has_baseline': True,
-            }
-        return r
+            return r
 
     # 无基线：只算遗传概率
     return _calc_generic(disease, family)
+
+
+def _build_baseline_entry(disease: Dict, bl: Dict, omim: str) -> Dict:
+    """把 baseline_data 的条目转成内部格式"""
+    name = disease.get('name', '')
+    gene = disease.get('primary_gene') or (disease.get('genes') or [''])[0]
+    inherit = disease.get('inherit', 'AD')
+
+    return {
+        'id': 'omim-' + omim,
+        'name': name,
+        'gene': gene,
+        'inherit': inherit,
+        'base_risk': bl.get('base_risk', 0),
+        'carrier_risk': bl.get('penetrance', 100.0 if inherit in ('AD', 'XD') else 100.0),
+        'population_carrier': bl.get('carrier_rate', 0.01),
+        'unit': bl.get('unit', '遗传风险'),
+        'base_note': bl.get('note', ''),
+        'carrier_note': bl.get('note', ''),
+        'advice': [
+            f'该病在普通人群中的风险约为 {bl.get("base_risk", 0)}%（{bl.get("unit", "")}）',
+            '有家族史者建议前往正规医院遗传咨询门诊',
+            '可通过基因检测明确是否携带致病突变',
+        ],
+    }
+
+
+def _calc_with_baseline(disease: Dict, baseline: Dict, family: Dict[str, str]) -> Dict:
+    """用基线数据计算风险"""
+    inherit = baseline.get('inherit', disease.get('inherit', 'AD'))
+    name = disease.get('name', '')
+    genes = disease.get('genes', [])
+    primary = disease.get('primary_gene') or (genes[0] if genes else '')
+
+    base = baseline.get('base_risk', 0)
+    carrier_rate = baseline.get('population_carrier', 0.01)
+    penetrance = baseline.get('carrier_risk', 100.0)
+
+    reasons = []
+    carrier_prob = 0.0
+
+    self_status = family.get('self', 'unknown')
+    if self_status == 'affected':
+        return {
+            'ok': True,
+            'final_risk': 100.0,
+            'risk_level': 'already_affected',
+            'risk_level_cn': '已患病',
+            'summary': '你已确诊该病，本次评估的是传给下一代的风险',
+            'explanation': [
+                '你本人携带致病突变。',
+                '你的每个子女有 50% 概率遗传该突变。'
+                if inherit in ('AD', 'XD') else
+                '你的子女至少会成为携带者；若配偶也携带，子女有 25% 概率患病。',
+            ],
+            'detail': {'model': '已知患病'},
+            'baseline_risk': base,
+            'disease': {
+                'id': disease['id'], 'omim': disease['omim'], 'name': name,
+                'gene': primary, 'genes': genes, 'inherit': inherit,
+                'inherit_cn': disease.get('inherit_cn', ''),
+                'unit': baseline.get('unit', ''), 'advice': baseline.get('advice', []),
+                'has_baseline': True,
+            },
+        }
+
+    parent_aff = family.get('parent') == 'affected'
+    sibling_aff = family.get('sibling') == 'affected'
+    gp_aff = family.get('grandparent') == 'affected'
+    aunt_aff = family.get('aunt_uncle') == 'affected'
+
+    if inherit in ('AD', 'XD'):
+        if parent_aff:
+            carrier_prob = 0.5
+            reasons.append('父母一方患病 → 你遗传该突变的概率为 50%（孟德尔分离定律）')
+        elif sibling_aff:
+            carrier_prob = 0.25
+            reasons.append('兄弟姐妹患病但父母未患病 → 你携带概率约 25%')
+        elif gp_aff:
+            carrier_prob = 0.125
+            reasons.append('祖父母患病 → 你携带概率约 12.5%')
+        elif aunt_aff:
+            carrier_prob = 0.0625
+            reasons.append('叔伯姑舅姨患病 → 你携带概率约 6.25%')
+        else:
+            carrier_prob = carrier_rate
+            reasons.append('未提供患病亲属信息 → 按人群基线估算')
+
+        final = carrier_prob * penetrance
+        reasons.append(
+            '这是显性遗传病：携带一个致病拷贝即可能发病，'
+            '实际风险还取决于「外显率」（约 %.0f%%）' % penetrance
+        )
+
+    elif inherit == 'XR':
+        # ---- X 连锁隐性：算法与常染色体隐性不同 ----
+        if parent_aff:
+            carrier_prob = 0.5
+            reasons.append(
+                '父母一方患病 → 若母亲是携带者，你（女性）遗传概率 50%；'
+                '若父亲患病，女儿必为携带者（100%）'
+            )
+        elif sibling_aff:
+            carrier_prob = 0.5
+            reasons.append('兄弟姐妹患病 → 母亲很可能是携带者，你的携带概率约 50%')
+        elif gp_aff:
+            carrier_prob = 0.25
+            reasons.append('祖父母患病 → 通过母亲遗传的概率约 25%')
+        elif aunt_aff:
+            carrier_prob = 0.125
+            reasons.append('叔伯姑舅姨患病 → 你携带概率约 12.5%')
+        else:
+            carrier_prob = carrier_rate
+            reasons.append('未提供患病亲属信息 → 按人群携带率估算（约 %.3f%%）' % (carrier_rate * 100))
+
+        # XR：女性携带者的儿子有 50% 概率患病
+        final = carrier_prob * 50.0
+        reasons.append('X 连锁隐性遗传：男性只有一条 X 染色体，携带即发病')
+        reasons.append('女性携带者的儿子有 50% 概率患病，女儿有 50% 概率成为携带者')
+
+    elif inherit == 'AR':
+        # ---- 常染色体隐性 ----
+        if parent_aff:
+            carrier_prob = 1.0
+            reasons.append('父母一方患病 → 你必然携带一个致病等位基因（100%）')
+        elif sibling_aff:
+            carrier_prob = 2 / 3
+            reasons.append('兄弟姐妹患病而你表型正常 → 在正常同胞中携带者占 2/3')
+        elif gp_aff:
+            carrier_prob = 0.5
+            reasons.append('祖父母患病 → 你携带概率约 50%')
+        elif aunt_aff:
+            carrier_prob = 0.25
+            reasons.append('叔伯姑舅姨患病 → 你携带概率约 25%')
+        else:
+            carrier_prob = carrier_rate
+            reasons.append('未提供患病亲属信息 → 按人群携带率估算（约 %.2f%%）' % (carrier_rate * 100))
+
+        # AR：双携带者子女 25% 患病
+        final = carrier_prob * carrier_rate * 25
+        reasons.append('隐性遗传：只有父母双方都携带致病基因，子女才有 25% 概率患病')
+        reasons.append('因此即使你是携带者，只要配偶不携带，子女通常不会患病')
+
+    else:
+        carrier_prob = carrier_rate
+        final = base
+        reasons.append('该病为多因素遗传，按人群基线估算')
+
+    final = max(base * 0.5, min(final, 100.0))
+
+    if final >= 10:
+        level, level_cn = 'high', '高风险'
+    elif final >= 5:
+        level, level_cn = 'moderate', '中等风险'
+    elif final >= 1:
+        level, level_cn = 'slightly_elevated', '略高于平均'
+    else:
+        level, level_cn = 'low', '低风险'
+
+    return {
+        'ok': True,
+        'final_risk': round(final, 3),
+        'risk_level': level,
+        'risk_level_cn': level_cn,
+        'baseline_risk': base,
+        'carrier_probability': round(carrier_prob * 100, 2),
+        'summary': '你的%s约 %.2f%%（普通人群 %.2f%%）' % (
+            baseline.get('unit', '风险'), final, base),
+        'explanation': reasons,
+        'detail': {
+            'model': '孟德尔分离定律',
+            'carrier_prob': round(carrier_prob * 100, 2),
+            'penetrance': penetrance,
+            'baseline': base,
+            'has_baseline': True,
+        },
+        'disease': {
+            'id': disease['id'], 'omim': disease['omim'], 'name': name,
+            'gene': primary, 'genes': genes, 'inherit': inherit,
+            'inherit_cn': disease.get('inherit_cn', ''),
+            'unit': baseline.get('unit', ''),
+            'advice': baseline.get('advice', []),
+            'has_baseline': True,
+            'base_note': baseline.get('base_note', ''),
+        },
+    }
 
 
 def _calc_generic(disease: Dict, family: Dict[str, str]) -> Dict:
@@ -730,14 +937,38 @@ def _calc_generic(disease: Dict, family: Dict[str, str]) -> Dict:
             '实际风险还取决于该病的「外显率」'
         )
 
-    elif inherit in ('AR', 'XR'):
-        # 隐性遗传
+    elif inherit == 'XR':
+        # X 连锁隐性：男性携带即发病，女性多为携带者
         if parent_aff:
-            carrier_prob = 1.0 if inherit == 'AR' else 0.5
-            reasons.append('父母一方患病 → 你必然/很可能携带一个致病等位基因')
+            carrier_prob = 0.5
+            reasons.append('父母一方患病 → 母亲为携带者时，你遗传概率 50%')
         elif sibling_aff:
-            carrier_prob = 2 / 3 if inherit == 'AR' else 0.5
-            reasons.append('兄弟姐妹患病而你表型正常 → 携带概率约 %.0f%%' % (carrier_prob * 100))
+            carrier_prob = 0.5
+            reasons.append('兄弟姐妹患病 → 母亲很可能是携带者，你携带概率约 50%')
+        elif gp_aff:
+            carrier_prob = 0.25
+            reasons.append('祖父母患病 → 你携带概率约 25%')
+        elif aunt_aff:
+            carrier_prob = 0.125
+            reasons.append('叔伯姑舅姨患病 → 你携带概率约 12.5%')
+        else:
+            carrier_prob = 0.003
+            reasons.append('未提供患病亲属信息 → 该病罕见，携带概率极低')
+
+        # XR 关键：女性携带者的儿子 50% 患病
+        final_risk = carrier_prob * 50
+
+        reasons.append('X 连锁隐性遗传：男性只有一条 X 染色体，携带即发病')
+        reasons.append('女性携带者的儿子有 50% 概率患病，女儿有 50% 概率成为携带者')
+
+    elif inherit == 'AR':
+        # 常染色体隐性
+        if parent_aff:
+            carrier_prob = 1.0
+            reasons.append('父母一方患病 → 你必然携带一个致病等位基因（100%）')
+        elif sibling_aff:
+            carrier_prob = 2 / 3
+            reasons.append('兄弟姐妹患病而你表型正常 → 携带概率约 67%')
         elif gp_aff:
             carrier_prob = 0.5
             reasons.append('祖父母患病 → 你携带概率约 50%')
@@ -746,19 +977,12 @@ def _calc_generic(disease: Dict, family: Dict[str, str]) -> Dict:
             reasons.append('叔伯姑舅姨患病 → 你携带概率约 25%')
         else:
             carrier_prob = 0.01
-            reasons.append(f'未提供患病亲属信息 → 该病在人群中罕见，携带概率约 1%')
+            reasons.append('未提供患病亲属信息 → 该病罕见，携带概率约 1%')
 
-        # 隐性遗传：需要配偶也携带才会患病
         final_risk = carrier_prob * 0.01 * 0.25 * 100
 
-        reasons.append(
-            '这是隐性遗传病：只有父母双方都携带致病基因时，子女才有 25% 概率患病。'
-        )
-        reasons.append(
-            '因此即使你是携带者，只要配偶不携带，子女通常不会患病（只会成为携带者）。'
-            if inherit == 'AR' else
-            'X 连锁遗传：男性携带即发病，女性多为携带者。女性携带者的儿子有 50% 概率患病。'
-        )
+        reasons.append('隐性遗传：只有父母双方都携带，子女才有 25% 概率患病')
+        reasons.append('因此即使你是携带者，只要配偶不携带，子女通常不会患病')
 
     else:
         carrier_prob = 0.01

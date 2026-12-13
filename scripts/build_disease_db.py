@@ -406,6 +406,41 @@ MANUAL = [
         'primary_gene': 'G6PD', 'inherit': 'XR',
     },
     {
+        'omim': '152700', 'name': '系统性红斑狼疮', 'name_en': 'Systemic lupus erythematosus',
+        'aliases': ['红斑狼疮', '狼疮', 'SLE', 'lupus', '蝶形红斑'],
+        'primary_gene': 'C1QA', 'inherit': 'AD',
+    },
+    {
+        'omim': '180300', 'name': '类风湿关节炎', 'name_en': 'Rheumatoid arthritis',
+        'aliases': ['类风湿', 'RA', 'rheumatoid', '关节痛'],
+        'primary_gene': 'HLA-DRB1', 'inherit': 'Mi',
+    },
+    {
+        'omim': '181500', 'name': '精神分裂症', 'name_en': 'Schizophrenia',
+        'aliases': ['精神分裂', '精神分裂症', 'schizophrenia', '幻觉'],
+        'primary_gene': 'DISC1', 'inherit': 'Mi',
+    },
+    {
+        'omim': '150800', 'name': '银屑病', 'name_en': 'Psoriasis',
+        'aliases': ['牛皮癣', '银屑病', 'psoriasis', '皮肤鳞屑'],
+        'primary_gene': 'CARD14', 'inherit': 'AD',
+    },
+    {
+        'omim': '162200', 'name': '1 型神经纤维瘤病', 'name_en': 'Neurofibromatosis, type 1',
+        'aliases': ['神经纤维瘤病', '神经纤维瘤', 'NF1', 'neurofibromatosis', '咖啡牛奶斑'],
+        'primary_gene': 'NF1', 'inherit': 'AD',
+    },
+    {
+        'omim': '101000', 'name': '2 型神经纤维瘤病', 'name_en': 'Neurofibromatosis, type 2',
+        'aliases': ['神经纤维瘤病', '神经纤维瘤', 'NF2', '听神经瘤'],
+        'primary_gene': 'NF2', 'inherit': 'AD',
+    },
+    {
+        'omim': '191100', 'name': '结节性硬化症', 'name_en': 'Tuberous sclerosis 1',
+        'aliases': ['结节性硬化', 'TSC', 'tuberous sclerosis', '面部血管纤维瘤'],
+        'primary_gene': 'TSC1', 'inherit': 'AD',
+    },
+    {
         'omim': '604370', 'name': '遗传性乳腺癌卵巢癌综合征',
         'name_en': 'Breast-ovarian cancer, familial, susceptibility to, 1',
         'aliases': ['遗传性乳腺癌', 'HBOC', 'BRCA1', '乳腺卵巢癌'],
